@@ -60,7 +60,8 @@ fn set_selection(ec: u32, ctx: &ITfContext, range: &ITfRange) -> Result<()> {
         range: std::mem::ManuallyDrop::new(Some(range.clone())),
         style: TF_SELECTIONSTYLE { ase: TF_AE_NONE, fInterimChar: BOOL(0) },
     };
-    let r = unsafe { ctx.SetSelection(ec, &[sel.clone()]) };
+    // 複製すると参照が漏れるので、そのまま渡して最後に 1 回だけ解放する
+    let r = unsafe { ctx.SetSelection(ec, std::slice::from_ref(&sel)) };
     // ManuallyDrop の中身を解放
     let mut s = sel;
     unsafe { std::mem::ManuallyDrop::drop(&mut s.range) };
@@ -141,14 +142,18 @@ pub fn apply(
         if let Ok(cur) = sub_range(ec, &range, out.cursor, out.cursor) {
             let _ = set_selection(ec, ctx, &cur);
         }
-        // 候補ウィンドウの位置: 未確定の先頭
-        let rect = ctx.GetActiveView().ok().and_then(|view| {
-            let head = sub_range(ec, &range, 0, 1.min(out.preedit.len() as i32)).ok()?;
-            let mut rc = RECT::default();
-            let mut clipped = BOOL(0);
-            view.GetTextExt(ec, &head, &mut rc, &mut clipped).ok()?;
-            Some(rc)
-        });
+        // 候補ウィンドウの位置: 未確定の先頭。レイアウトがまだ無いアプリでは文字カーソルの位置
+        let rect = ctx
+            .GetActiveView()
+            .ok()
+            .and_then(|view| {
+                let head = sub_range(ec, &range, 0, 1.min(out.preedit.len() as i32)).ok()?;
+                let mut rc = RECT::default();
+                let mut clipped = BOOL(0);
+                view.GetTextExt(ec, &head, &mut rc, &mut clipped).ok()?;
+                (rc.bottom > rc.top || rc.right > rc.left || rc.left != 0 || rc.top != 0).then_some(rc)
+            })
+            .or_else(caret_rect);
         Ok((Some(c), rect))
     }
 }
@@ -168,5 +173,23 @@ pub fn end(ec: u32, ctx: &ITfContext, comp: &ITfComposition) -> Result<()> {
         clear_attr(ec, ctx, &r);
         caret_to_end(ec, ctx, &r)?;
         comp.EndComposition(ec)
+    }
+}
+
+/// フォーカスのある窓の文字カーソル (画面座標)
+pub fn caret_rect() -> Option<RECT> {
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
+    unsafe {
+        let mut gi = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(windows::Win32::System::Threading::GetCurrentThreadId(), &mut gi).ok()?;
+        if gi.hwndCaret.is_invalid() {
+            return None;
+        }
+        let mut tl = windows::Win32::Foundation::POINT { x: gi.rcCaret.left, y: gi.rcCaret.top };
+        let mut br = windows::Win32::Foundation::POINT { x: gi.rcCaret.right, y: gi.rcCaret.bottom };
+        let _ = ClientToScreen(gi.hwndCaret, &mut tl);
+        let _ = ClientToScreen(gi.hwndCaret, &mut br);
+        Some(RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y })
     }
 }

@@ -155,6 +155,9 @@ fn update_candidates(this: &Svc) {
     let texts: Vec<String> = s.candidates().iter().map(|c| c.text.clone()).collect();
     let sel = s.selected();
     let ps = s.page_size;
+    if st.anchor.is_none() {
+        st.anchor = edit::caret_rect();
+    }
     if let (Some(w), Some(a)) = (st.cand.as_mut(), st.anchor) {
         w.show(&texts, sel, ps, a);
     }
@@ -307,7 +310,13 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
 }
 
 impl ITfKeyEventSink_Impl for TextService_Impl {
-    fn OnSetFocus(&self, _foreground: BOOL) -> Result<()> {
+    fn OnSetFocus(&self, foreground: BOOL) -> Result<()> {
+        // ほかのアプリに切り替わった: 候補ウィンドウを隠す (戻ったら次のキーで出し直す)
+        if !foreground.as_bool() {
+            if let Some(w) = &self.st.borrow().cand {
+                w.hide();
+            }
+        }
         Ok(())
     }
 
