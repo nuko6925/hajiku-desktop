@@ -7,13 +7,17 @@
 //!   hajiku-osk --margin N      画面の下端からの距離 (px)
 //!   hajiku-osk --render FILE   画面に出さず PNG に描く (確認用)
 //!
-//! 入力は fcitx5 の Hajiku が受け取る (このプログラムは入力欄に直接は書かない)
+//! 入力は IME (Linux: fcitx5 の Hajiku / Windows: Hajiku の TSF) が受け取る (このプログラムは入力欄に直接は書かない)
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(unix)]
 mod server;
 mod text;
 mod ui;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(windows)]
+mod win;
 
 use hajiku::osk_ipc::OskSnapshot;
 
@@ -47,7 +51,30 @@ fn parse_args() -> Options {
     o
 }
 
+/// アプリの配色がダークか (設定 → 個人用設定 → 色)
+#[cfg(windows)]
+fn system_dark() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut v: u32 = 1;
+    let mut n = 4u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut v as *mut u32 as *mut _),
+            Some(&mut n),
+        )
+        .is_ok()
+            && v == 0
+    }
+}
+
 /// デスクトップが暗い配色か (KDE の kdeglobals / GNOME の color-scheme)
+#[cfg(unix)]
 fn system_dark() -> bool {
     if let Some(home) = std::env::var_os("HOME") {
         let cfg = std::env::var_os("XDG_CONFIG_HOME")
@@ -86,18 +113,31 @@ fn main() {
         return;
     }
 
-    let server = match server::Server::bind() {
-        Ok(server::Bind::Ok(s)) => s,
-        Ok(server::Bind::ToggledOff) => return,
-        Err(e) => {
-            eprintln!("待ち受けを作れません: {e}");
+    #[cfg(unix)]
+    {
+        let server = match server::Server::bind() {
+            Ok(server::Bind::Ok(s)) => s,
+            Ok(server::Bind::ToggledOff) => return,
+            Err(e) => {
+                eprintln!("待ち受けを作れません: {e}");
+                std::process::exit(1);
+            }
+        };
+        #[cfg(target_os = "linux")]
+        if let Err(e) = wayland::run(opts, server, ui) {
+            eprintln!("{e}");
             std::process::exit(1);
         }
-    };
-    #[cfg(target_os = "linux")]
-    if let Err(e) = wayland::run(opts, server, ui) {
-        eprintln!("{e}");
-        std::process::exit(1);
+    }
+    #[cfg(windows)]
+    {
+        if win::toggle_existing() {
+            return;
+        }
+        if let Err(e) = win::run(opts, ui) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }
 

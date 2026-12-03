@@ -11,6 +11,7 @@ mod candwin;
 mod edit;
 mod factory;
 mod keys;
+mod osk;
 mod register;
 mod service;
 

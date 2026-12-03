@@ -15,6 +15,8 @@ use windows::Win32::UI::TextServices::*;
 
 use crate::candwin::CandWindow;
 use crate::edit::{self, Output};
+use crate::osk::OskConn;
+use hajiku::osk_ipc::{self, OskSnapshot, ToIme};
 use crate::{attrs, keys};
 
 #[implement(
@@ -47,6 +49,10 @@ struct State {
     attr_converted: u32,
     /// 自分でコンパートメントを書き換えている最中 (OnChange を無視する)
     syncing_mode: bool,
+    /// オンスクリーンキーボードとのつながり
+    osk: Option<OskConn>,
+    /// このスレッドの窓が前面にある
+    foreground: bool,
 }
 
 impl TextService {
@@ -136,12 +142,19 @@ fn flush(this: &Svc, ctx: &ITfContext, sync: bool) {
     send_keys(&forward);
 }
 
-/// 未確定があって候補があれば候補ウィンドウを出す (次の語の予測だけの時は出さない)
+/// 未確定があって候補があれば候補ウィンドウを出す (次の語の予測だけの時は出さない)。
+/// オンスクリーンキーボードを出している間は候補はそちらの候補バーだけに出す
 fn update_candidates(this: &Svc) {
+    update_candidate_window(this);
+    publish_osk(this);
+}
+
+fn update_candidate_window(this: &Svc) {
     let mut st = this.st.borrow_mut();
     let st = &mut *st;
     let Some(s) = &st.session else { return };
-    let show = s.is_composing() && !s.is_predicting() && !s.candidates().is_empty();
+    let osk = st.osk.as_ref().map(|o| o.is_connected()).unwrap_or(false);
+    let show = !osk && s.is_composing() && !s.is_predicting() && !s.candidates().is_empty();
     if !show {
         if let Some(w) = &st.cand {
             w.hide();
@@ -161,6 +174,57 @@ fn update_candidates(this: &Svc) {
     if let (Some(w), Some(a)) = (st.cand.as_mut(), st.anchor) {
         w.show(&texts, sel, ps, a);
     }
+}
+
+/// OSK に今の状態を送る
+fn publish_osk(this: &Svc) {
+    let st = this.st.borrow();
+    let (Some(o), Some(s)) = (&st.osk, &st.session) else { return };
+    if !o.is_connected() {
+        return;
+    }
+    let active = st.foreground && st.ctx.is_some();
+    let snap = if active { OskSnapshot::of(s, true) } else { OskSnapshot::inactive() };
+    o.publish(&snap);
+}
+
+/// OSK から操作が届いた・つながった・切れた (UI スレッド)
+fn on_osk(this: &Svc, hwnd: isize) {
+    // 別の処理の途中 (メッセージが入れ子で配られた) なら、後でもう一度
+    if this.st.try_borrow_mut().is_err() {
+        crate::osk::repost(hwnd);
+        return;
+    }
+    let (ctx, applied) = {
+        let mut st = this.st.borrow_mut();
+        let st = &mut *st;
+        let msgs = st.osk.as_ref().map(|o| o.drain()).unwrap_or_default();
+        let ctx = st.ctx.clone().filter(|_| st.foreground);
+        let mut applied = false;
+        for m in &msgs {
+            if *m == ToIme::Hello {
+                if let Some(o) = &st.osk {
+                    o.forget_last();
+                }
+                continue;
+            }
+            // 入力欄が無い (前面でない) 時の操作は捨てる
+            if let (Some(s), Some(_)) = (st.session.as_mut(), ctx.as_ref()) {
+                osk_ipc::apply(s, m);
+                applied = true;
+            }
+        }
+        (ctx, applied)
+    };
+    match ctx {
+        Some(ctx) if applied => flush(this, &ctx, false),
+        _ => update_candidates(this),
+    }
+}
+
+/// 入力欄 (文書) のいちばん上の文脈
+fn top_context(dim: Option<&ITfDocumentMgr>) -> Option<ITfContext> {
+    unsafe { dim?.GetTop().ok() }
 }
 
 fn select_candidate(this: &Svc, i: usize) {
@@ -248,6 +312,11 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
     fn Deactivate(&self) -> Result<()> {
         let this = self.to_object();
         finish(&this);
+        {
+            let mut st = self.st.borrow_mut();
+            st.foreground = false;
+        }
+        publish_osk(&this);
         let mut st = self.st.borrow_mut();
         if let Some(tm) = st.tm.take() {
             unsafe {
@@ -265,6 +334,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             }
         }
         st.cand = None; // 候補ウィンドウ (と、この service への参照) を消す
+        st.osk = None;
         st.session = None;
         st.ctx = None;
         st.comp = None;
@@ -298,11 +368,17 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
                 ai = cat.RegisterGUID(&crate::GUID_ATTR_INPUT).unwrap_or(0);
                 ac = cat.RegisterGUID(&crate::GUID_ATTR_CONVERTED).unwrap_or(0);
             }
+            let focus_ctx = top_context(tm.GetFocus().ok().as_ref());
+            let this = self.to_object();
+            let osk = OskConn::new(Box::new(move |h| on_osk(&this, h)));
             let mut st = self.st.borrow_mut();
             st.tm_cookie = cookie;
             st.openclose_cookie = oc_cookie;
             st.attr_input = ai;
             st.attr_converted = ac;
+            st.ctx = focus_ctx;
+            st.foreground = true;
+            st.osk = osk;
         }
         sync_compartments(&self.to_object());
         Ok(())
@@ -311,12 +387,21 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
 
 impl ITfKeyEventSink_Impl for TextService_Impl {
     fn OnSetFocus(&self, foreground: BOOL) -> Result<()> {
-        // ほかのアプリに切り替わった: 候補ウィンドウを隠す (戻ったら次のキーで出し直す)
-        if !foreground.as_bool() {
-            if let Some(w) = &self.st.borrow().cand {
-                w.hide();
+        let fg = foreground.as_bool();
+        {
+            let mut st = self.st.borrow_mut();
+            st.foreground = fg;
+            if let Some(o) = &st.osk {
+                o.set_want(fg);
+            }
+            // ほかのアプリに切り替わった: 候補ウィンドウを隠す (戻ったら次のキーで出し直す)
+            if !fg {
+                if let Some(w) = &st.cand {
+                    w.hide();
+                }
             }
         }
+        publish_osk(&self.to_object());
         Ok(())
     }
 
@@ -372,11 +457,16 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
     fn OnUninitDocumentMgr(&self, _: Ref<'_, ITfDocumentMgr>) -> Result<()> {
         Ok(())
     }
-    fn OnSetFocus(&self, _focus: Ref<'_, ITfDocumentMgr>, _prev: Ref<'_, ITfDocumentMgr>) -> Result<()> {
+    fn OnSetFocus(&self, focus: Ref<'_, ITfDocumentMgr>, _prev: Ref<'_, ITfDocumentMgr>) -> Result<()> {
         // 別の入力欄へ: 未確定は表示どおり確定して終える
         let this = self.to_object();
         finish(&this);
-        self.st.borrow_mut().ctx = None;
+        {
+            let mut st = self.st.borrow_mut();
+            st.ctx = top_context(focus.as_ref());
+            st.anchor = None;
+        }
+        publish_osk(&this);
         Ok(())
     }
     fn OnPushContext(&self, _: Ref<'_, ITfContext>) -> Result<()> {

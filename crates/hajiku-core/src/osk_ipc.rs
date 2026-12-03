@@ -141,6 +141,11 @@ impl LineBuf {
     }
 }
 
+/// 1 行の JSON → OSK からの操作 (読めなければ None)
+pub fn decode_to_ime(line: &str) -> Option<ToIme> {
+    serde_json::from_str(line).ok()
+}
+
 pub fn encode<T: Serialize>(m: &T) -> Vec<u8> {
     let mut v = serde_json::to_vec(m).unwrap_or_default();
     v.push(b'\n');

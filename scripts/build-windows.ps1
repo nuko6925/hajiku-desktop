@@ -47,7 +47,11 @@ foreach ($t in "x86_64-pc-windows-msvc", "i686-pc-windows-msvc") {
     if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 
-# 3. インストーラー
+# 3. オンスクリーンキーボード (64bit のみ)
+cargo build --release -p hajiku-osk --target x86_64-pc-windows-msvc
+if ($LASTEXITCODE -ne 0) { exit 1 }
+
+# 4. インストーラー
 & $iscc "/DAppVersion=$version" installer\hajiku.iss
 if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host ""

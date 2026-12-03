@@ -11,6 +11,8 @@ pub mod kana;
 pub mod keys;
 pub mod lattice;
 pub mod osk_ipc;
+#[cfg(windows)]
+pub mod pipe_win;
 pub mod learn;
 pub mod romaji;
 pub mod session;

@@ -28,11 +28,11 @@ impl Text {
             db.load_system_fonts();
             db
         });
-        // 日本語のフォントを既定に (fc-match で sans-serif:lang=ja を聞く)
-        if let Some(name) = fc_match("sans-serif:lang=ja") {
+        // 日本語のフォントを既定に
+        if let Some(name) = ja_family(&fs) {
             fs.db_mut().set_sans_serif_family(name);
         }
-        let emoji_family = fc_match("emoji:color=true").filter(|f| f.to_lowercase().contains("emoji"));
+        let emoji_family = emoji_family(&fs);
         Text { emoji_family, fs, swash: SwashCache::new(), cache: HashMap::new() }
     }
 
@@ -116,6 +116,31 @@ fn is_emoji(c: char) -> bool {
     (0x1F000..=0x1FAFF).contains(&u) || (0x2600..=0x27BF).contains(&u) || u == 0xFE0F || (0x2B00..=0x2BFF).contains(&u)
 }
 
+fn has_family(fs: &FontSystem, name: &str) -> bool {
+    fs.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name))
+}
+
+/// Linux: fc-match で sans-serif:lang=ja を聞く / Windows: Yu Gothic UI など
+fn ja_family(fs: &FontSystem) -> Option<String> {
+    #[cfg(unix)]
+    if let Some(n) = fc_match("sans-serif:lang=ja") {
+        return Some(n);
+    }
+    ["Yu Gothic UI", "Yu Gothic", "Meiryo UI", "Meiryo", "MS UI Gothic", "Noto Sans CJK JP", "Noto Sans JP"]
+        .into_iter()
+        .find(|n| has_family(fs, n))
+        .map(String::from)
+}
+
+fn emoji_family(fs: &FontSystem) -> Option<String> {
+    #[cfg(unix)]
+    if let Some(n) = fc_match("emoji:color=true").filter(|f| f.to_lowercase().contains("emoji")) {
+        return Some(n);
+    }
+    ["Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji"].into_iter().find(|n| has_family(fs, n)).map(String::from)
+}
+
+#[cfg(unix)]
 fn fc_match(pattern: &str) -> Option<String> {
     let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", pattern]).output().ok()?;
     let s = String::from_utf8(out.stdout).ok()?.trim().to_owned();

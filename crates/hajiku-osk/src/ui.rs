@@ -273,7 +273,8 @@ impl Ui {
         surface_size(self.mode)
     }
 
-    /// 入力を受ける範囲 (パネル)
+    /// 入力を受ける範囲 (パネル)。Windows は透明な部分がそのまま素通しになるので使わない
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn input_rect(&self) -> (f32, f32, f32, f32) {
         let (w, h) = self.size();
         (0.0, TOP_EXTRA, w, h - TOP_EXTRA)

@@ -2,7 +2,7 @@
 
 [Hajiku](https://github.com/nuko6925/hajiku)(iOS 風フリック入力の Android IME)の変換エンジンとフリック入力を、Windows と Linux の IME に移植するプロジェクトです。
 
-> **開発中**: 共通コア・Linux(fcitx5)版・オンスクリーンキーボード(Wayland)が動きます。Windows(TSF)版は試作(物理キーボードのみ)です。
+> **開発中**: 共通コア・Linux(fcitx5)版・オンスクリーンキーボード(Wayland)が動きます。Windows(TSF)版とそのオンスクリーンキーボードは試作です。
 
 ## 構成
 
@@ -23,7 +23,7 @@ scripts/              ビルド・インストール
 | 共通コア(Rust) | ✅ |
 | Linux: fcitx5 アドオン | ✅ |
 | オンスクリーンキーボード: Wayland(KDE Plasma / Sway / Hyprland) | ✅ |
-| オンスクリーンキーボード: Windows | 未着手 |
+| オンスクリーンキーボード: Windows | 試作 |
 | Windows: TSF テキストサービス + 候補ウィンドウ + インストーラー | 試作 |
 | 設定画面・ユーザ辞書の管理画面 | 未着手 |
 
