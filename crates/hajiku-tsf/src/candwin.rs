@@ -29,8 +29,8 @@ fn rgba(c: u32, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: ((c >> 16) & 0xFF) as f32 / 255.0, g: ((c >> 8) & 0xFF) as f32 / 255.0, b: (c & 0xFF) as f32 / 255.0, a }
 }
 
-fn theme() -> Theme {
-    // HKCU\...\Personalize\AppsUseLightTheme (0 = ダーク)
+/// アプリの配色がダークか (HKCU\...\Personalize\AppsUseLightTheme = 0)
+pub fn is_dark() -> bool {
     let mut v: u32 = 1;
     let mut n = 4u32;
     let dark = unsafe {
@@ -46,7 +46,11 @@ fn theme() -> Theme {
         .is_ok()
             && v == 0
     };
-    if dark {
+    dark
+}
+
+fn theme() -> Theme {
+    if is_dark() {
         Theme {
             bg: rgba(0x2C2C2C, 1.0),
             border: rgba(0x454545, 1.0),

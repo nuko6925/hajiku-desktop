@@ -299,6 +299,8 @@ void HajikuIme::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &event
     sync(ic);
     if (hajiku_session_input_mode(s) != mode) {
         updateModeAction(ic);
+        // カーソルのそばに「Hajiku - あ / A」を少しのあいだ出す
+        instance_->showInputMethodInformation(ic);
     }
     if (handled) {
         event.filterAndAccept();
@@ -408,6 +410,7 @@ void HajikuIme::toggleInputMode(fcitx::InputContext *ic) {
     hajiku_session_set_input_mode(s, direct ? HAJIKU_INPUT_HIRAGANA : HAJIKU_INPUT_DIRECT);
     sync(ic);
     updateModeAction(ic);
+    instance_->showInputMethodInformation(ic);
 }
 
 } // namespace hajiku

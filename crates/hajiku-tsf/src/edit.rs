@@ -193,3 +193,27 @@ pub fn caret_rect() -> Option<RECT> {
         Some(RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y })
     }
 }
+
+/// 選択範囲 (文字カーソル) の位置 (画面座標)。読み取りだけの編集セッションの中で
+pub fn selection_rect(ec: u32, ctx: &ITfContext) -> Option<RECT> {
+    unsafe {
+        let mut sel = [TF_SELECTION::default()];
+        let mut fetched = 0u32;
+        ctx.GetSelection(ec, TF_DEFAULT_SELECTION, &mut sel, &mut fetched).ok()?;
+        let range = std::mem::ManuallyDrop::take(&mut sel[0].range)?;
+        if fetched == 0 {
+            return None;
+        }
+        let view = ctx.GetActiveView().ok()?;
+        let mut rc = RECT::default();
+        let mut clipped = BOOL(0);
+        view.GetTextExt(ec, &range, &mut rc, &mut clipped).ok()?;
+        (rc.bottom > rc.top).then_some(rc)
+    }
+}
+
+/// 読み取りだけの編集セッション (非同期になりうる)
+pub fn request_read(ctx: &ITfContext, client_id: u32, job: impl FnOnce(u32) -> Result<()> + 'static) -> Result<()> {
+    let es: ITfEditSession = EditSession { job: RefCell::new(Some(Box::new(job))) }.into();
+    unsafe { ctx.RequestEditSession(client_id, &es, TF_ES_ASYNCDONTCARE | TF_ES_READ)?.ok() }
+}

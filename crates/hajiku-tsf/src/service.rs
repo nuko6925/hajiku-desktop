@@ -14,6 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::TextServices::*;
 
 use crate::candwin::CandWindow;
+use crate::modeind::ModeIndicator;
 use crate::edit::{self, Output};
 use crate::osk::OskConn;
 use hajiku::osk_ipc::{self, OskSnapshot, ToIme};
@@ -53,6 +54,8 @@ struct State {
     osk: Option<OskConn>,
     /// このスレッドの窓が前面にある
     foreground: bool,
+    /// 「あ / A」の表示
+    modeind: Option<ModeIndicator>,
 }
 
 impl TextService {
@@ -173,6 +176,42 @@ fn update_candidate_window(this: &Svc) {
     }
     if let (Some(w), Some(a)) = (st.cand.as_mut(), st.anchor) {
         w.show(&texts, sel, ps, a);
+    }
+}
+
+/// 入力モードを切り替えた時: 文字カーソルのそばに「あ / A」を少しだけ出す
+fn show_mode(this: &Svc) {
+    let (ctx, client, hiragana) = {
+        let st = this.st.borrow();
+        let Some(s) = &st.session else { return };
+        (st.ctx.clone(), st.client, s.input_mode() == InputMode::Hiragana)
+    };
+    let this2 = this.clone();
+    let show = move |rect: Option<RECT>| {
+        let Some(rect) = rect.or_else(edit::caret_rect) else { return };
+        let mut st = this2.st.borrow_mut();
+        if st.modeind.is_none() {
+            st.modeind = ModeIndicator::new();
+        }
+        if let Some(m) = &st.modeind {
+            m.show(hiragana, rect);
+        }
+    };
+    match ctx {
+        Some(ctx) => {
+            let ctx2 = ctx.clone();
+            let show = std::rc::Rc::new(show);
+            let show2 = show.clone();
+            if edit::request_read(&ctx, client, move |ec| {
+                show2(edit::selection_rect(ec, &ctx2));
+                Ok(())
+            })
+            .is_err()
+            {
+                show(None);
+            }
+        }
+        None => show(None),
     }
 }
 
@@ -335,6 +374,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         }
         st.cand = None; // 候補ウィンドウ (と、この service への参照) を消す
         st.osk = None;
+        st.modeind = None;
         st.session = None;
         st.ctx = None;
         st.comp = None;
@@ -431,6 +471,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             }
             if mode_before != mode_after {
                 sync_compartments(&this);
+                show_mode(&this);
             }
             handled
         }));
@@ -531,6 +572,7 @@ impl ITfCompartmentEventSink_Impl for TextService_Impl {
             flush(&this, &ctx, false);
         }
         sync_compartments(&this);
+        show_mode(&this);
         Ok(())
     }
 }
