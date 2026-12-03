@@ -23,7 +23,8 @@ namespace hajiku {
 FCITX_CONFIGURATION(
     HajikuConfig,
     fcitx::Option<bool> fullwidthSpace{this, "FullwidthSpace", "空白を全角にする", false};
-    fcitx::Option<bool> predictNext{this, "PredictNext", "確定のあとに次の語を予測する", true};
+    fcitx::Option<bool> startDirect{this, "StartInDirect", "最初は直接入力 (半角英数) にする", true};
+    fcitx::Option<bool> predictNext{this, "PredictNext", "確定のあとに次の語の候補を出す", false};
     fcitx::Option<bool> verticalList{this, "VerticalCandidateList", "候補を縦に並べる", false};
     fcitx::Option<std::string> dictDir{this, "DictDir", "辞書のディレクトリ (空なら既定)", ""};);
 
@@ -69,6 +70,8 @@ private:
     void sync(fcitx::InputContext *ic);
     void updateModeAction(fcitx::InputContext *ic);
     void toggleInputMode(fcitx::InputContext *ic);
+    /// 入力メソッドのグループに Hajiku 以外もあるか
+    bool switchedFromOtherIm() const;
 
     fcitx::Instance *instance_;
     HajikuConfig config_;

@@ -59,6 +59,34 @@ static void dumpCandidates(InputContext *ic) {
     std::printf("\n");
 }
 
+// グループが Hajiku だけ: 最初は直接入力、変換キーで日本語、無変換で戻る
+static void scenarioSingle(Instance *instance) {
+    auto *tf = instance->addonManager().addon("testfrontend");
+    auto uuid = tf->call<ITestFrontend::createInputContext>("single");
+    auto *ic = instance->inputContextManager().findByUUID(uuid);
+    ic->focusIn();
+    instance->setCurrentInputMethod(ic, "hajiku", false);
+    bool sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("a"), false);
+    CHECK(!sent); // 直接入力: アプリへ
+    sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("Henkan_Mode"), false);
+    CHECK(sent);
+    type(tf, uuid, "ka");
+    CHECK(preeditOf(ic) == "か");
+    tf->call<ITestFrontend::pushCommitExpectation>("か");
+    press(tf, uuid, "Muhenkan");
+    CHECK(preeditOf(ic).empty());
+    sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("a"), false);
+    CHECK(!sent);
+    // 半角/全角 で日本語へ (グループが1つなら fcitx のトリガーにならず Hajiku に届く)
+    sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("Zenkaku_Hankaku"), false);
+    CHECK(sent);
+    type(tf, uuid, "a");
+    CHECK(preeditOf(ic) == "あ");
+    press(tf, uuid, "Escape");
+    tf->call<ITestFrontend::destroyInputContext>(uuid);
+    std::printf("単独グループ: OK\n");
+}
+
 static void scenario(Instance *instance) {
     auto *tf = instance->addonManager().addon("testfrontend");
     CHECK(tf != nullptr);
@@ -82,8 +110,8 @@ static void scenario(Instance *instance) {
     dumpCandidates(ic);
     press(tf, uuid, "Return");
     CHECK(preeditOf(ic).empty());
-    std::printf("確定後の予測:\n");
-    dumpCandidates(ic);
+    // 次の語の予測は既定で出さない
+    CHECK(!ic->inputPanel().candidateList());
 
     // 2. 先頭の文節だけ確定 → 残りを変換
     tf->call<ITestFrontend::pushCommitExpectation>("一人で");
@@ -144,7 +172,7 @@ static void scenario(Instance *instance) {
 int main() {
     char arg0[] = "test_hajiku";
     char arg1[] = "--disable=all";
-    char arg2[] = "--enable=testfrontend,testui,hajiku";
+    char arg2[] = "--enable=testfrontend,testui,testim,hajiku";
     char *argv[] = {arg0, arg1, arg2};
     Instance instance(3, argv);
     instance.addonManager().registerDefaultLoader(nullptr);
@@ -153,9 +181,14 @@ int main() {
         auto &imm = instance.inputMethodManager();
         auto group = imm.currentGroup();
         group.inputMethodList().clear();
-        group.inputMethodList().emplace_back("keyboard-us");
         group.inputMethodList().emplace_back("hajiku");
         group.setDefaultInputMethod("");
+        imm.setGroup(group);
+        scenarioSingle(&instance);
+        // キーボードと切り替えて使う: Hajiku に来たら日本語
+        group.inputMethodList().clear();
+        group.inputMethodList().emplace_back("testim");
+        group.inputMethodList().emplace_back("hajiku");
         imm.setGroup(group);
         scenario(&instance);
         instance.exit();

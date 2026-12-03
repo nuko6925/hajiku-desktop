@@ -5,7 +5,7 @@ set -e
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/data/fcitx5/addon" "$tmp/data/fcitx5/inputmethod" "$tmp/home" "$tmp/config"
-cp /usr/share/fcitx5/testing/addon/testfrontend.conf /usr/share/fcitx5/testing/addon/testui.conf "$tmp/data/fcitx5/addon/"
+cp /usr/share/fcitx5/testing/addon/testfrontend.conf /usr/share/fcitx5/testing/addon/testui.conf /usr/share/fcitx5/testing/addon/testim.conf "$tmp/data/fcitx5/addon/"
 cp "$3" "$tmp/data/fcitx5/addon/hajiku.conf"
 cp "$4" "$tmp/data/fcitx5/inputmethod/hajiku.conf"
 libdir=$(pkg-config --variable=libdir Fcitx5Core 2>/dev/null || echo /usr/lib/x86_64-linux-gnu)
