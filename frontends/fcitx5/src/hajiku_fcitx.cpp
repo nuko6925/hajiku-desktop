@@ -122,10 +122,81 @@ HajikuIme::HajikuIme(fcitx::Instance *instance)
     modeAction_.setLongText("Hajiku: ひらがな / 直接入力");
     modeAction_.connect<fcitx::SimpleAction::Activated>([this](fcitx::InputContext *ic) { toggleInputMode(ic); });
     instance_->userInterfaceManager().registerAction("hajiku-input-mode", &modeAction_);
+
+    // オンスクリーンキーボード: 起動していればつなぐ。後から起動された時のために 2 秒ごとに確かめる
+    osk_ = hajiku_osk_link_new();
+    connectOsk();
+    oskRetry_ = instance_->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 2000000, 100000, [this](fcitx::EventSourceTime *src, uint64_t) {
+            if (!oskIo_) {
+                connectOsk();
+            }
+            src->setNextInterval(2000000);
+            src->setOneShot();
+            return true;
+        });
+}
+
+void HajikuIme::connectOsk() {
+    if (oskIo_) {
+        return;
+    }
+    int fd = hajiku_osk_link_connect(osk_);
+    if (fd < 0) {
+        return;
+    }
+    oskIo_ = instance_->eventLoop().addIOEvent(
+        fd, fcitx::IOEventFlags{fcitx::IOEventFlag::In, fcitx::IOEventFlag::Err, fcitx::IOEventFlag::Hup},
+        [this](fcitx::EventSourceIO *, int, fcitx::IOEventFlags) {
+            onOskReadable();
+            return true;
+        });
+}
+
+fcitx::InputContext *HajikuIme::focusedIc() {
+    auto *ic = instance_->mostRecentInputContext();
+    if (ic && ic->hasFocus() && instance_->inputMethod(ic) == "hajiku") {
+        return ic;
+    }
+    return nullptr;
+}
+
+void HajikuIme::onOskReadable() {
+    auto *ic = focusedIc();
+    int n = hajiku_osk_link_dispatch(osk_, ic ? state(ic)->session() : nullptr);
+    if (n < 0) {
+        // OSK が閉じられた (イベントの中から自分を消さないよう、次の周回で)
+        oskDefer_ = instance_->eventLoop().addDeferEvent([this](fcitx::EventSource *) {
+            if (hajiku_osk_link_fd(osk_) < 0) {
+                oskIo_.reset();
+            }
+            return true;
+        });
+        return;
+    }
+    if (n > 0) {
+        if (ic) {
+            sync(ic);
+        } else {
+            hajiku_osk_link_publish(osk_, nullptr, 0);
+        }
+    }
+}
+
+void HajikuIme::publishOsk(fcitx::InputContext *ic) {
+    if (!oskIo_) {
+        return;
+    }
+    bool active = ic && ic->hasFocus() && instance_->inputMethod(ic) == "hajiku";
+    hajiku_osk_link_publish(osk_, ic ? state(ic)->session() : nullptr, active);
 }
 
 HajikuIme::~HajikuIme() {
     // セッションは先に消える (プロパティ) が、残っていてもエンジンは参照カウントで生き残る
+    oskIo_.reset();
+    oskRetry_.reset();
+    oskDefer_.reset();
+    hajiku_osk_link_free(osk_);
     hajiku_engine_free(engine_);
 }
 
@@ -161,7 +232,7 @@ void HajikuIme::applyOptions(fcitx::InputContext *ic) {
     bool password = flags.test(fcitx::CapabilityFlag::Password);
     bool sensitive = flags.test(fcitx::CapabilityFlag::Sensitive);
     hajiku_session_set_options(state(ic)->session(), password, password || sensitive, *config_.fullwidthSpace,
-                               *config_.predictNext && !password);
+                               !password);
 }
 
 void HajikuIme::activate(const fcitx::InputMethodEntry &, fcitx::InputContextEvent &event) {
@@ -181,6 +252,8 @@ void HajikuIme::activate(const fcitx::InputMethodEntry &, fcitx::InputContextEve
     }
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
     updateModeAction(ic);
+    connectOsk();
+    publishOsk(ic);
 }
 
 void HajikuIme::deactivate(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) {
@@ -274,6 +347,10 @@ void HajikuIme::sync(fcitx::InputContext *ic) {
 
     // 候補 (入力中の候補・変換候補・次の語の予測)
     uint32_t count = hajiku_session_candidate_count(s);
+    // 次の語の予測 (未確定なし) は、設定しなければ候補ウィンドウには出さない (OSK の候補バーには出る)
+    if (hajiku_session_is_predicting(s) && !*config_.predictNext) {
+        count = 0;
+    }
     if (count > 0) {
         int pageSize = static_cast<int>(hajiku_session_page_size(s));
         int selected = hajiku_session_selected(s);
@@ -300,6 +377,7 @@ void HajikuIme::sync(fcitx::InputContext *ic) {
 
     ic->updatePreedit();
     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+    publishOsk(ic);
 }
 
 std::string HajikuIme::subModeLabelImpl(const fcitx::InputMethodEntry &, fcitx::InputContext &ic) {

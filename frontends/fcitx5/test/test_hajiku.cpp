@@ -2,6 +2,11 @@
 // 使い方は tests.sh (FCITX_ADDON_DIRS / XDG_DATA_DIRS を用意してから起動する)
 #include <cstdio>
 #include <memory>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <cstdlib>
 #include <string>
 
 #include <fcitx-module/testfrontend/testfrontend_public.h>
@@ -174,6 +179,76 @@ static void scenario(Instance *instance) {
     tf->call<ITestFrontend::destroyInputContext>(uuid);
 }
 
+// 偽のオンスクリーンキーボード: ソケットで待ち受けて、アドオンにタップ・フリックを送る
+static int oskListen = -1;
+static int oskConn = -1;
+
+static void oskSend(const char *json) {
+    std::string line = std::string(json) + "\n";
+    (void)!write(oskConn, line.data(), line.size());
+}
+
+static std::string oskReadAll() {
+    std::string out;
+    char buf[65536];
+    for (;;) {
+        ssize_t n = read(oskConn, buf, sizeof buf);
+        if (n <= 0) break;
+        out.append(buf, n);
+    }
+    return out;
+}
+
+static ICUUID oskIc;
+
+static void scenarioOskStart(Instance *instance) {
+    const char *path = std::getenv("HAJIKU_OSK_SOCKET");
+    CHECK(path != nullptr);
+    if (!path) return;
+    unlink(path);
+    oskListen = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
+    CHECK(bind(oskListen, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0);
+    listen(oskListen, 4);
+
+    auto *tf = instance->addonManager().addon("testfrontend");
+    oskIc = tf->call<ITestFrontend::createInputContext>("osk");
+    auto *ic = instance->inputContextManager().findByUUID(oskIc);
+    ic->focusIn(); // activate でアドオンがつないでくる
+    instance->setCurrentInputMethod(ic, "hajiku", false);
+    oskConn = accept(oskListen, nullptr, nullptr);
+    CHECK(oskConn >= 0);
+    fcntl(oskConn, F_SETFL, O_NONBLOCK);
+    // かな配列: 8 = あ、9 = か、5 = 改行 (keys.rs の並び)
+    tf->call<ITestFrontend::pushCommitExpectation>("いく");
+    oskSend(R"({"t":"hello"})");
+    oskSend(R"({"t":"tap","mode":0,"idx":8})");
+    oskSend(R"({"t":"tap","mode":0,"idx":8})");
+    oskSend(R"({"t":"flick","mode":0,"idx":9,"dir":2})");
+}
+
+static void scenarioOskCheck(Instance *instance) {
+    auto *ic = instance->inputContextManager().findByUUID(oskIc);
+    std::printf("OSK からの入力の未確定: %s\n", preeditOf(ic).c_str());
+    CHECK(preeditOf(ic) == "いく");
+    std::string got = oskReadAll();
+    // 状態 (候補つき) が送り返されている
+    CHECK(got.find("\"active\":true") != std::string::npos);
+    CHECK(got.find("行く") != std::string::npos);
+    std::printf("OSK へ送られた状態: %zu バイト\n", got.size());
+    oskSend(R"({"t":"tap","mode":0,"idx":5})");
+}
+
+static void scenarioOskDone(Instance *instance) {
+    auto *ic = instance->inputContextManager().findByUUID(oskIc);
+    CHECK(preeditOf(ic).empty());
+    close(oskConn);
+    close(oskListen);
+    std::printf("OSK: OK\n");
+}
+
 int main() {
     char arg0[] = "test_hajiku";
     char arg1[] = "--disable=all";
@@ -182,7 +257,8 @@ int main() {
     Instance instance(3, argv);
     instance.addonManager().registerDefaultLoader(nullptr);
     std::unique_ptr<EventSource> defer;
-    defer = instance.eventLoop().addDeferEvent([&instance](EventSource *) {
+    std::unique_ptr<EventSourceTime> check, done;
+    defer = instance.eventLoop().addDeferEvent([&instance, &check, &done](EventSource *) {
         auto &imm = instance.inputMethodManager();
         auto group = imm.currentGroup();
         group.inputMethodList().clear();
@@ -196,7 +272,18 @@ int main() {
         group.inputMethodList().emplace_back("hajiku");
         imm.setGroup(group);
         scenario(&instance);
-        instance.exit();
+        scenarioOskStart(&instance);
+        // OSK のメッセージはイベントループで届くので、時間をおいて確かめる (ここから数える)
+        auto t0 = now(CLOCK_MONOTONIC);
+        check = instance.eventLoop().addTimeEvent(CLOCK_MONOTONIC, t0 + 1000000, 0, [&instance](EventSourceTime *, uint64_t) {
+            scenarioOskCheck(&instance);
+            return true;
+        });
+        done = instance.eventLoop().addTimeEvent(CLOCK_MONOTONIC, t0 + 2000000, 0, [&instance](EventSourceTime *, uint64_t) {
+            scenarioOskDone(&instance);
+            instance.exit();
+            return true;
+        });
         return true;
     });
     instance.exec();

@@ -467,3 +467,68 @@ pub extern "C" fn hajiku_default_user_dir() -> *mut c_char {
 pub extern "C" fn hajiku_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
 }
+
+// ---- オンスクリーンキーボードとのつながり (osk_ipc) ----
+
+pub struct HajikuOskLink {
+    link: crate::osk_ipc::OskLink,
+}
+
+#[no_mangle]
+pub extern "C" fn hajiku_osk_link_new() -> *mut HajikuOskLink {
+    Box::into_raw(Box::new(HajikuOskLink { link: crate::osk_ipc::OskLink::new() }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hajiku_osk_link_free(l: *mut HajikuOskLink) {
+    if !l.is_null() {
+        drop(Box::from_raw(l));
+    }
+}
+
+/// OSK が起動していればつなぐ。戻り値は受信を待つファイル記述子 (-1: OSK が起動していない)
+#[no_mangle]
+pub unsafe extern "C" fn hajiku_osk_link_connect(l: *mut HajikuOskLink) -> i32 {
+    let Some(l) = l.as_mut() else { return -1 };
+    guard(-1, || if l.link.connect() { l.link.fd() } else { -1 })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hajiku_osk_link_fd(l: *const HajikuOskLink) -> i32 {
+    l.as_ref().map(|l| l.link.fd()).unwrap_or(-1)
+}
+
+/// 届いた操作を session に適用する (session が NULL なら捨てる)。
+/// 戻り値: 適用した数 / -1: 切れた (fd の監視をやめる)。0 より大きければ呼び出し側で表示を更新する
+#[no_mangle]
+pub unsafe extern "C" fn hajiku_osk_link_dispatch(l: *mut HajikuOskLink, s: *mut HajikuSession) -> i32 {
+    let Some(l) = l.as_mut() else { return -1 };
+    let Some(msgs) = guard(None, || l.link.receive()) else { return -1 };
+    let mut n = 0;
+    for m in &msgs {
+        if *m == crate::osk_ipc::ToIme::Hello {
+            l.link.forget_last();
+            n += 1;
+            continue;
+        }
+        if let Some(h) = s.as_mut() {
+            h.cands_dirty = true;
+            guard((), || crate::osk_ipc::apply(&mut h.s, m));
+            n += 1;
+        }
+    }
+    n
+}
+
+/// セッションの状態を OSK に送る。active = 0 なら「入力欄なし」(s は NULL でよい)
+#[no_mangle]
+pub unsafe extern "C" fn hajiku_osk_link_publish(l: *mut HajikuOskLink, s: *const HajikuSession, active: i32) {
+    let Some(l) = l.as_mut() else { return };
+    guard((), || {
+        let snap = match s.as_ref() {
+            Some(h) if active != 0 => crate::osk_ipc::OskSnapshot::of(&h.s, true),
+            _ => crate::osk_ipc::OskSnapshot::inactive(),
+        };
+        l.link.publish(&snap);
+    })
+}

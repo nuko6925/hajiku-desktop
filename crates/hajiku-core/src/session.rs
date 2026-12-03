@@ -450,16 +450,7 @@ impl Session {
                     true
                 }
                 K::Enter if composing => {
-                    if let Some(sel) = self.selected {
-                        self.commit_candidate(sel);
-                    } else {
-                        self.flush_pending();
-                        let t = self.composer.text();
-                        self.learn_next_word(&t);
-                        self.flush_direct();
-                        self.last_commit = Some((Some(t.clone()), t));
-                        self.update_predictions();
-                    }
+                    self.enter_composing();
                     true
                 }
                 K::Escape if composing => {
@@ -522,6 +513,20 @@ impl Session {
                 }
                 _ => false,
             },
+        }
+    }
+
+    /// 未確定ありの改行: 選んでいる候補を確定、無ければ読みのまま確定
+    fn enter_composing(&mut self) {
+        if let Some(sel) = self.selected.filter(|_| !self.predicting) {
+            self.commit_candidate(sel);
+        } else {
+            self.flush_pending();
+            let t = self.composer.text();
+            self.learn_next_word(&t);
+            self.flush_direct();
+            self.last_commit = Some((Some(t.clone()), t));
+            self.update_predictions();
         }
     }
 
@@ -680,6 +685,25 @@ impl Session {
         self.update_predictions();
     }
 
+    /// 空白長押しのトラックパッド: 未確定があればその中、なければアプリのカーソルを動かす
+    pub fn cursor_move(&mut self, dx: i32, dy: i32) {
+        if self.is_composing() && !self.direct {
+            self.flush_pending_keep();
+            if self.selected.is_some() && !self.predicting {
+                self.selected = None;
+            }
+            self.composer.move_cursor(dx);
+            return;
+        }
+        let (h, v) = (dx.unsigned_abs().min(64), dy.unsigned_abs().min(64));
+        for _ in 0..h {
+            self.send_forward(if dx < 0 { SpecialKey::Left } else { SpecialKey::Right });
+        }
+        for _ in 0..v {
+            self.send_forward(if dy < 0 { SpecialKey::Up } else { SpecialKey::Down });
+        }
+    }
+
     /// トグル入力の時間切れ (表示の更新用。OSK がタイマーで呼ぶ)。true: 状態が変わった
     pub fn tick(&mut self) -> bool {
         if self.composer.is_toggling() && self.osk_mode != Mode::Num {
@@ -695,23 +719,23 @@ impl Session {
 
     fn on_char_tap(&mut self, key: &'static Key) {
         if self.osk_mode.is_qwerty() {
-            // QWERTY: ひらがなモードなら物理キーボードと同じローマ字入力。シフトは1文字だけ (ロック中は継続)
-            let s = if self.shift > 0 {
-                key.cycle[0].to_uppercase()
-            } else {
-                key.cycle[0].clone()
-            };
+            // QWERTY: iOS の「日本語ローマ字」と同じく常にローマ字かな入力 (物理キーボードの直接入力とは別)。
+            // シフトは1文字だけ (ロック中は継続)。パスワード欄はそのまま確定
+            let s = if self.shift > 0 { key.cycle[0].to_uppercase() } else { key.cycle[0].clone() };
             if self.shift == 1 {
                 self.shift = 0;
             }
-            if self.input_mode == InputMode::Hiragana && !self.direct {
-                for c in s.chars() {
-                    self.process_key(KeyInput::Char(c), 0);
-                }
-            } else {
+            if self.direct {
                 self.commit_all();
                 self.commit(&s);
-                self.update_predictions();
+            } else {
+                for c in s.chars() {
+                    if self.selected.is_some() && !self.predicting {
+                        self.commit_selected();
+                    }
+                    self.type_char(c);
+                }
+                self.after_input();
             }
             return;
         }
@@ -821,7 +845,7 @@ impl Session {
             }
             KeyType::Enter => {
                 if self.is_composing() {
-                    self.process_key(KeyInput::Special(SpecialKey::Enter), 0);
+                    self.enter_composing();
                 } else {
                     self.send_forward(SpecialKey::Enter);
                 }
@@ -1216,6 +1240,29 @@ mod tests {
         assert_eq!(s.take_commit(), "いぐ");
         s.osk_tap(del);
         assert_eq!(s.take_forward(), vec![SpecialKey::Backspace]);
+    }
+
+    #[test]
+    fn osk_in_direct_mode() {
+        let mut s = session();
+        s.set_input_mode(InputMode::Direct);
+        s.osk_tap(8);
+        let enter = s.osk_keys().iter().position(|k| k.ty == KeyType::Enter).unwrap();
+        s.osk_tap(enter);
+        assert_eq!(s.take_commit(), "あ");
+    }
+
+    #[test]
+    fn osk_qwerty_romaji() {
+        let mut s = session();
+        s.set_input_mode(InputMode::Direct);
+        s.set_osk_mode(Mode::Qwerty);
+        let k = |s: &Session, c: &str| s.osk_keys().iter().position(|k| k.label == c).unwrap();
+        for c in ["k", "a", "n", "a"] {
+            let i = k(&s, c);
+            s.osk_tap(i);
+        }
+        assert_eq!(s.preedit().0, "かな");
     }
 
     #[test]

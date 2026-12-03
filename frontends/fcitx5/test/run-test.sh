@@ -11,5 +11,6 @@ cp "$4" "$tmp/data/fcitx5/inputmethod/hajiku.conf"
 libdir=$(pkg-config --variable=libdir Fcitx5Core 2>/dev/null || echo /usr/lib/x86_64-linux-gnu)
 export FCITX_ADDON_DIRS="$2:$libdir/fcitx5"
 export XDG_DATA_DIRS="$tmp/data:/usr/share"
+export HAJIKU_OSK_SOCKET="$tmp/osk.sock"
 export XDG_DATA_HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" HOME="$tmp/home"
 exec "$1"

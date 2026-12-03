@@ -2,13 +2,14 @@
 
 [Hajiku](https://github.com/nuko6925/hajiku)(iOS 風フリック入力の Android IME)の変換エンジンとフリック入力を、Windows と Linux の IME に移植するプロジェクトです。
 
-> **開発中(第1段階)**: 共通コアと Linux(fcitx5)版が動きます。オンスクリーンキーボードと Windows(TSF)版はこれから作ります。
+> **開発中**: 共通コア・Linux(fcitx5)版・オンスクリーンキーボード(Wayland)が動きます。Windows(TSF)版はこれから作ります。
 
 ## 構成
 
 ```
 crates/hajiku-core/   共通コア (Rust)。変換・ローマ字・フリック合成・学習・ユーザ辞書と C ABI
   include/hajiku.h    C ABI のヘッダ (fcitx5 / TSF から使う)
+crates/hajiku-osk/    オンスクリーンキーボード (Rust、tiny-skia + cosmic-text で描画、Wayland は layer-shell)
 crates/hajiku-cli/    動作確認用の CLI
 frontends/fcitx5/     Linux: fcitx5 アドオン (C++、コアを静的リンク)
 tools/build_dict.py   辞書の生成 (Android 版と同じもの)
@@ -19,7 +20,8 @@ scripts/              ビルド・インストール
 |---|---|
 | 共通コア(Rust) | ✅ |
 | Linux: fcitx5 アドオン | ✅ |
-| オンスクリーンキーボード(12 キーフリック / QWERTY、フォーカスを奪わない窓) | 未着手 |
+| オンスクリーンキーボード: Wayland(KDE Plasma / Sway / Hyprland) | ✅ |
+| オンスクリーンキーボード: Windows / X11 | 未着手 |
 | Windows: TSF テキストサービス + 候補ウィンドウ | 未着手 |
 | 設定画面・ユーザ辞書の管理画面 | 未着手 |
 
@@ -74,6 +76,23 @@ KDE Plasma の Wayland では fcitx5 は KWin が起動しているので `fcitx
 - 辞書: `/usr/share/hajiku`(`$HAJIKU_DICT_DIR` で変更可)
 - 学習・ユーザ辞書: `~/.local/share/hajiku/learn.db`, `user.db`
 
+### オンスクリーンキーボード
+
+```sh
+hajiku-osk            # 画面の下に出す。もう一度起動すると閉じる
+hajiku-osk --zoom 1.25 --dark
+```
+
+アプリ一覧の「Hajiku キーボード」からも起動できます。KDE ならシステム設定 → ショートカットで `hajiku-osk` にキーを割り当てると、キー1つで出し入れできます。
+
+- Android 版と同じ 12 キー(かな / ABC / ☆123、フリック・トグル・↺↻・小゛゜・`^_^`、長押しで十字ガイド)と、QWERTY(ローマ字かな。下の帯の「QWERTY」/ キーの「あ」で切り替え)
+- 候補バー(タップで確定、横にドラッグ / ホイールでスクロール、∨ で一覧)。確定のあとは次の語の予測も出る
+- 絵文字パネル(最近使ったもの + 8 分類)、空白の長押しでカーソル移動、⌫ の押し続けで連続削除
+- キーボードのフォーカスを取らない(wlr-layer-shell, keyboard-interactivity: none)ので、押しても入力欄からフォーカスが外れない
+- 入力は fcitx5 の Hajiku を通る(OSK が `$XDG_RUNTIME_DIR/hajiku-osk.sock` で待ち受け、アドオンがつなぐ)。物理キーボードの「直接入力」中でも OSK はかなを打てる
+- GNOME は wlr-layer-shell に対応していないので使えません
+- オプション: `--overlay`(画面の下に場所を取らず窓の上に重ねる)、`--margin N`(下端からの距離)、`--light` / `--dark`(既定は KDE / GNOME の配色から)
+
 ### 開発
 
 ```sh
@@ -85,6 +104,10 @@ HAJIKU_DICT_DIR=dict cargo run --release -p hajiku-cli -- repl     # ローマ�
 # fcitx5 アドオン + 実際の fcitx5 (testfrontend) に読み込ませる結合テスト
 cmake -S frontends/fcitx5 -B build/fcitx5 && cmake --build build/fcitx5
 (cd build/fcitx5 && HAJIKU_DICT_DIR=$PWD/../../dict ctest -V)
+
+# OSK: 画面に出さず PNG に描く / IME のふりをしてつなぐ (確定した文字列を出す)
+HAJIKU_OSK_DEMO=guide cargo run --release -p hajiku-osk -- --render osk.png
+HAJIKU_DICT_DIR=dict cargo run --release -p hajiku-cli -- osk-client
 ```
 
 ## ライセンス

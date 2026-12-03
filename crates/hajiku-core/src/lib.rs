@@ -10,6 +10,7 @@ pub mod ffi;
 pub mod kana;
 pub mod keys;
 pub mod lattice;
+pub mod osk_ipc;
 pub mod learn;
 pub mod romaji;
 pub mod session;

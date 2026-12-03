@@ -147,6 +147,16 @@ int32_t hajiku_session_selected(const HajikuSession *s); /* -1: なし */
 int32_t hajiku_session_is_predicting(const HajikuSession *s);
 uint32_t hajiku_session_page_size(const HajikuSession *s);
 
+/* ---- オンスクリーンキーボードとのつながり ----
+ * OSK (hajiku-osk) がサーバ。IME はフォーカスのある入力欄のセッションに OSK の操作を適用し、状態を送り返す */
+typedef struct HajikuOskLink HajikuOskLink;
+HajikuOskLink *hajiku_osk_link_new(void);
+void hajiku_osk_link_free(HajikuOskLink *l);
+int32_t hajiku_osk_link_connect(HajikuOskLink *l); /* 受信用の fd (-1: OSK が起動していない) */
+int32_t hajiku_osk_link_fd(const HajikuOskLink *l);
+int32_t hajiku_osk_link_dispatch(HajikuOskLink *l, HajikuSession *s); /* 適用した数 / -1: 切れた */
+void hajiku_osk_link_publish(HajikuOskLink *l, const HajikuSession *s, int32_t active);
+
 #ifdef __cplusplus
 }
 #endif

@@ -55,7 +55,8 @@ fn main() {
             show(&s);
         }
         ["repl"] => repl(Session::new(engine)),
-        _ => eprintln!("usage: hajiku-cli (convert <よみ> | romaji <ローマ字> | repl) [--learn]"),
+        ["osk-client"] => osk_client(Session::new(engine)),
+        _ => eprintln!("usage: hajiku-cli (convert <よみ> | romaji <ローマ字> | repl | osk-client) [--learn]"),
     }
 }
 
@@ -130,5 +131,40 @@ fn repl(mut s: Session) {
             println!("確定: {c}");
         }
         show(&s);
+    }
+}
+
+/// オンスクリーンキーボードの確認用: IME のふりをして OSK につなぎ、確定した文字列を出す
+fn osk_client(mut s: Session) {
+    use hajiku::osk_ipc::{apply, OskLink, OskSnapshot};
+    let mut link = OskLink::new();
+    loop {
+        if !link.connect() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        }
+        match link.receive() {
+            None => continue,
+            Some(msgs) => {
+                for m in &msgs {
+                    if *m == hajiku::osk_ipc::ToIme::Hello {
+                        link.forget_last();
+                    }
+                    apply(&mut s, m);
+                }
+                let c = s.take_commit();
+                if !c.is_empty() {
+                    println!("確定: {c}");
+                }
+                for k in s.take_forward() {
+                    println!("キー: {k:?}");
+                }
+                if !msgs.is_empty() {
+                    eprintln!("未確定: [{}] 候補 {} 件", s.preedit().0, s.candidates().len());
+                }
+                link.publish(&OskSnapshot::of(&s, true));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
