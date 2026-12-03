@@ -34,6 +34,7 @@ if (-not $iscc) {
 
 # 1. 辞書 (Mozc / FrequencyWords / Tatoeba から生成。数分かかる)
 if (-not (Test-Path dict\dict.db) -or -not (Test-Path dict\conn.bin)) {
+    $env:PYTHONUTF8 = "1"  # 日本語の出力で落ちないように (cp1252 のランナー)
     $py = if (Get-Command py -ErrorAction SilentlyContinue) { "py" } elseif (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { $null }
     if (-not $py) { Write-Host "Python 3 が見つかりません (辞書の生成に使います)" -ForegroundColor Red; exit 1 }
     & $py tools\build_dict.py --out-dir dict

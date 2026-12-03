@@ -203,6 +203,10 @@ def ja_next(best, pos_func, pos_whole, conn, n, per_rid, per_lid):
 
 
 def main():
+    # Windows (GitHub のランナーなど) の既定の出力は cp1252 で、日本語を出すと落ちる
+    for f in (sys.stdout, sys.stderr):
+        if hasattr(f, "reconfigure"):
+            f.reconfigure(encoding="utf-8", errors="replace")
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument("--src")
