@@ -70,8 +70,6 @@ private:
     void sync(fcitx::InputContext *ic);
     void updateModeAction(fcitx::InputContext *ic);
     void toggleInputMode(fcitx::InputContext *ic);
-    /// 入力メソッドのグループに Hajiku 以外もあるか
-    bool switchedFromOtherIm() const;
 
     fcitx::Instance *instance_;
     HajikuConfig config_;

@@ -70,7 +70,9 @@ static void scenarioSingle(Instance *instance) {
     CHECK(!sent); // 直接入力: アプリへ
     sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("Henkan_Mode"), false);
     CHECK(sent);
-    type(tf, uuid, "ka");
+    type(tf, uuid, "k");
+    CHECK(preeditOf(ic) == "ｋ"); // 綴りの途中は全角で表示
+    type(tf, uuid, "a");
     CHECK(preeditOf(ic) == "か");
     tf->call<ITestFrontend::pushCommitExpectation>("か");
     press(tf, uuid, "Muhenkan");
@@ -98,6 +100,9 @@ static void scenario(Instance *instance) {
     instance->setCurrentInputMethod(ic, "hajiku", false);
     CHECK(instance->inputMethod(ic) == "hajiku");
     std::printf("現在の入力メソッド: %s\n", instance->inputMethod(ic).c_str());
+    // ほかの入力メソッドと並べていても最初は直接入力
+    CHECK(!tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("a"), false));
+    press(tf, uuid, "Henkan_Mode");
 
     // 1. 文変換して確定
     tf->call<ITestFrontend::pushCommitExpectation>("今日はいい天気");
@@ -185,7 +190,7 @@ int main() {
         group.setDefaultInputMethod("");
         imm.setGroup(group);
         scenarioSingle(&instance);
-        // キーボードと切り替えて使う: Hajiku に来たら日本語
+        // キーボードと並べて使う
         group.inputMethodList().clear();
         group.inputMethodList().emplace_back("testim");
         group.inputMethodList().emplace_back("hajiku");

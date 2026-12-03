@@ -8,8 +8,6 @@
 #include <fcitx-utils/textformatflags.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/inputcontext.h>
-#include <fcitx/inputmethodgroup.h>
-#include <fcitx/inputmethodmanager.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/statusarea.h>
 #include <fcitx/text.h>
@@ -111,9 +109,8 @@ uint32_t modsOf(const fcitx::Key &key) {
 HajikuIme::HajikuIme(fcitx::Instance *instance)
     : instance_(instance), factory_([this](fcitx::InputContext &) {
           auto *st = new HajikuState(engine_);
-          // 入力欄ごとに、最初は直接入力 (半角/全角・変換・ひらがなキーで日本語に)。
-          // ほかの入力メソッドと切り替えて使う時は activate で日本語にする
-          if (*config_.startDirect && !switchedFromOtherIm()) {
+          // 入力欄ごとに、最初は直接入力 (半角/全角・変換・ひらがなキーで日本語に)
+          if (*config_.startDirect) {
               hajiku_session_set_input_mode(st->session(), HAJIKU_INPUT_DIRECT);
           }
           return st;
@@ -167,17 +164,9 @@ void HajikuIme::applyOptions(fcitx::InputContext *ic) {
                                *config_.predictNext && !password);
 }
 
-bool HajikuIme::switchedFromOtherIm() const {
-    return instance_->inputMethodManager().currentGroup().inputMethodList().size() > 1;
-}
-
 void HajikuIme::activate(const fcitx::InputMethodEntry &, fcitx::InputContextEvent &event) {
     auto *ic = event.inputContext();
     applyOptions(ic);
-    // グループにほかの入力メソッド (キーボード) がある = 英数はそちらで打つので、Hajiku に来たら日本語
-    if (switchedFromOtherIm()) {
-        hajiku_session_set_input_mode(state(ic)->session(), HAJIKU_INPUT_HIRAGANA);
-    }
     // カーソル直前の文字列 (次の語の予測の文脈)
     if (ic->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText) && ic->surroundingText().isValid()) {
         const auto &st = ic->surroundingText();

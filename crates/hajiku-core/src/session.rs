@@ -230,7 +230,8 @@ impl Session {
         let ch = self.composer.chars();
         let cur = self.composer.cursor();
         let mut s: String = ch[..cur].iter().collect();
-        s.push_str(&self.pending);
+        // 綴りの途中は全角で見せる (Microsoft IME と同じ。半角英字だけフォントが変わって行の高さが揺れないように)
+        s.push_str(&to_full_width(&self.pending));
         s.extend(ch[cur..].iter());
         (s, cur + char_len(&self.pending), None)
     }
@@ -1155,7 +1156,7 @@ mod tests {
     fn romaji_preedit_and_commit() {
         let mut s = session();
         typ(&mut s, "kanak");
-        assert_eq!(s.preedit().0, "かなk");
+        assert_eq!(s.preedit().0, "かなｋ");
         assert_eq!(s.preedit().1, 3);
         s.process_key(KeyInput::Special(SpecialKey::Backspace), 0);
         assert_eq!(s.preedit().0, "かな");
