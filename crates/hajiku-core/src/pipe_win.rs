@@ -140,15 +140,79 @@ impl Drop for Pipe {
 /// サーバ (OSK): つながってくるのを待つ
 pub struct PipeListener {
     name: Vec<u16>,
+    sd: Option<OwnedSd>,
+}
+
+// 記述子は作ったあと読むだけ
+unsafe impl Send for PipeListener {}
+
+/// このユーザの SID (文字列)
+fn user_sid() -> Option<String> {
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    unsafe {
+        let mut tok: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) == 0 {
+            return None;
+        }
+        let mut buf = vec![0u64; 64];
+        let mut n = 0u32;
+        let ok = GetTokenInformation(tok, TokenUser, buf.as_mut_ptr() as *mut _, (buf.len() * 8) as u32, &mut n);
+        CloseHandle(tok);
+        if ok == 0 {
+            return None;
+        }
+        let tu = &*(buf.as_ptr() as *const TOKEN_USER);
+        let mut s: *mut u16 = std::ptr::null_mut();
+        if ConvertSidToStringSidW(tu.User.Sid, &mut s) == 0 {
+            return None;
+        }
+        let mut len = 0;
+        while *s.add(len) != 0 {
+            len += 1;
+        }
+        let r = String::from_utf16_lossy(std::slice::from_raw_parts(s, len));
+        LocalFree(s as _);
+        Some(r)
+    }
+}
+
+/// OSK を管理者権限で動かしても、同じユーザの普通の権限のアプリ (IME) からつなげるように:
+/// このユーザ・SYSTEM・Administrators だけに許し、整合性レベルの制限は低 (Low) まで下げる
+fn security_descriptor() -> Option<OwnedSd> {
+    use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    let sid = user_sid()?;
+    let sddl: Vec<u16> = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})S:(ML;;NW;;;LW)")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut sd = std::ptr::null_mut();
+    let ok = unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) };
+    (ok != 0).then_some(OwnedSd(sd))
+}
+
+struct OwnedSd(windows_sys::Win32::Security::PSECURITY_DESCRIPTOR);
+
+impl Drop for OwnedSd {
+    fn drop(&mut self) {
+        unsafe {
+            LocalFree(self.0 as _);
+        }
+    }
 }
 
 impl PipeListener {
     pub fn new() -> PipeListener {
-        PipeListener { name: pipe_name() }
+        PipeListener { name: pipe_name(), sd: security_descriptor() }
     }
 
     /// 1 つ受け付ける (つながるまで待つ)
     pub fn accept(&self) -> io::Result<Pipe> {
+        let sa = self.sd.as_ref().map(|sd| windows_sys::Win32::Security::SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<windows_sys::Win32::Security::SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd.0,
+            bInheritHandle: 0,
+        });
         let h = unsafe {
             CreateNamedPipeW(
                 self.name.as_ptr(),
@@ -158,7 +222,7 @@ impl PipeListener {
                 65536,
                 65536,
                 0,
-                std::ptr::null(),
+                sa.as_ref().map_or(std::ptr::null(), |s| s as *const _),
             )
         };
         if h == INVALID_HANDLE_VALUE {

@@ -55,6 +55,7 @@ Source: "..\target\x86_64-pc-windows-msvc\release\hajiku-osk.exe"; DestDir: "{ap
 Source: "..\dict\dict.db"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: ignoreversion
 Source: "..\dict\conn.bin"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: ignoreversion
 ; ライセンス
+Source: "register-task.ps1"; Flags: dontcopy
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
@@ -63,12 +64,8 @@ Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Name: "{autoprograms}\Hajiku キーボード"; Filename: "{app}\hajiku-osk.exe"; Comment: "Hajiku のオンスクリーンキーボード (もう一度起動すると隠す)"
 
 [Registry]
-; ログオン時にタスクトレイへ常駐 (外付け入力・キーボードの呼び出し用)
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Hajiku"; ValueData: """{app}\hajiku-osk.exe"" --hidden"; Flags: uninsdeletevalue
-
-[Run]
-; インストールが終わったらすぐ常駐 (再起動・再ログオン不要)
-Filename: "{app}\hajiku-osk.exe"; Parameters: "--hidden"; Flags: nowait runasoriginaluser skipifsilent
+; 前の版のログオン時の起動 (今はタスクスケジューラで管理者権限で起動する)
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Hajiku"; Flags: deletevalue
 
 [UninstallDelete]
 ; 古い版のフォルダ (使用中のものは残る)
@@ -77,6 +74,7 @@ Type: filesandordirs; Name: "{app}\bin"
 [UninstallRun]
 ; アンインストール前に OSK を閉じる
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM hajiku-osk.exe /F"; Flags: runhidden; RunOnceId: "KillOsk"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""\Hajiku\Keyboard"" /F"; Flags: runhidden; RunOnceId: "DelTask"
 
 [Code]
 // 入力方式の一覧に追加 / 削除 (input.dll の InstallLayoutOrTip)
@@ -116,11 +114,32 @@ begin
   end;
 end;
 
+// ログオン時に管理者権限 (最上位の特権) で常駐させるタスクを登録して、すぐ起動する
+procedure RegisterKeyboardTask();
+var
+  Code: Integer;
+  User, Ps: String;
+begin
+  ExtractTemporaryFile('register-task.ps1');
+  User := GetEnv('USERDOMAIN') + '\' + ExpandConstant('{username}');
+  Ps := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  if (not Exec(Ps, '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\register-task.ps1') +
+      '" -Exe "' + ExpandConstant('{app}\hajiku-osk.exe') + '" -User "' + User + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+  begin
+    MsgBox('Hajiku キーボードの自動起動の登録に失敗しました (' + IntToStr(Code) + ')。' + #13#10 +
+      'スタートメニューの「Hajiku キーボード」から起動できます。', mbInformation, MB_OK);
+    exit;
+  end;
+  Exec(ExpandConstant('{sys}\schtasks.exe'), '/Run /TN "\Hajiku\Keyboard"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
     RemoveOldBuilds();
+    RegisterKeyboardTask();
     if not InstallLayoutOrTip(TipId, 0) then
       MsgBox('入力方式の一覧への追加に失敗しました。' + #13#10 +
         '設定 → 時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボードの追加 から「Hajiku」を追加してください。',

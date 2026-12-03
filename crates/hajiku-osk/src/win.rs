@@ -89,6 +89,30 @@ pub fn signal_existing(msg: &str) -> bool {
     }
 }
 
+/// インストーラーが登録したタスク (ログオン時に最上位の特権で起動) を動かして、待ち受けが始まるまで待つ。
+/// 管理者権限で動くゲームにも文字を送れるように (普通の権限のプロセスからは送れない)
+pub fn start_task() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let sys = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
+    let ok = std::process::Command::new(sys.join("System32").join("schtasks.exe"))
+        .args(["/Run", "/TN", "\\Hajiku\\Keyboard"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return false;
+    }
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if Pipe::connect().is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn run(opts: Options, ui: Ui, hidden: bool) -> Result<(), String> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

@@ -3,6 +3,7 @@
 //!   hajiku-osk                 起動 (もう起動していれば表示 / 非表示。ショートカットに割り当てて出し入れできる)
 //!   hajiku-osk --hidden        Windows: 隠したまま常駐 (タスクトレイ・外付け入力)
 //!   hajiku-osk --quit          Windows: 常駐しているものを終了
+//!   hajiku-osk --no-task       Windows: タスクスケジューラの登録 (管理者権限での常駐) を使わず、ここで起動
 //!   hajiku-osk --dark|--light  配色 (既定はデスクトップの設定から)
 //!   hajiku-osk --zoom 1.25     大きさ
 //!   hajiku-osk --overlay       画面の下に場所を取らず、窓の上に重ねる
@@ -38,10 +39,11 @@ pub struct Options {
     pub render: Option<String>,
     pub hidden: bool,
     pub quit: bool,
+    pub no_task: bool,
 }
 
 fn parse_args() -> Options {
-    let mut o = Options { dark: None, zoom: 1.0, overlay: false, margin_bottom: 0, render: None, hidden: false, quit: false };
+    let mut o = Options { dark: None, zoom: 1.0, overlay: false, margin_bottom: 0, render: None, hidden: false, quit: false, no_task: false };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -53,8 +55,9 @@ fn parse_args() -> Options {
             "--render" => o.render = it.next(),
             "--hidden" => o.hidden = true,
             "--quit" => o.quit = true,
+            "--no-task" => o.no_task = true,
             "-h" | "--help" => {
-                println!("{}", include_str!("main.rs").lines().take(13).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+                println!("{}", include_str!("main.rs").lines().take(14).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
                 std::process::exit(0);
             }
             _ => eprintln!("不明な引数: {a}"),
@@ -146,6 +149,13 @@ fn main() {
         // もう常駐していれば、そちらで表示を切り替える (--hidden の二重起動は何もしない)
         let msg = if opts.quit { "quit" } else if opts.hidden { "" } else { "toggle" };
         if win::signal_existing(msg) || opts.quit {
+            return;
+        }
+        // 登録したタスク (管理者権限) で常駐させる。表示の指示はそのあとで送る
+        if !opts.no_task && win::start_task() {
+            if !opts.hidden {
+                win::signal_existing("toggle");
+            }
             return;
         }
         let hidden = opts.hidden;
