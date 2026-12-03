@@ -13,7 +13,19 @@ use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+
+/// 調べるための記録 (%TEMP%\hajiku-osk.log。起動ごとに作り直す)
+pub fn log(msg: &str) {
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+    static F: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
+    let f = F.get_or_init(|| std::fs::File::create(std::env::temp_dir().join("hajiku-osk.log")).ok().map(Mutex::new));
+    if let Some(Ok(mut f)) = f.as_ref().map(|m| m.lock()) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "{t} {msg}");
+    }
+}
 
 pub struct Ext {
     pub session: Session,
@@ -49,8 +61,9 @@ fn load_apps() -> Vec<String> {
         .collect()
 }
 
-/// 窓のプロセスの exe 名と、窓のタイトル (小文字)
-fn window_ids(hwnd: HWND) -> (String, String) {
+/// 窓のプロセスの exe 名・窓のタイトル・窓のクラス名 (小文字)。
+/// exe 名は Easy Anti-Cheat などで守られたプロセスだと取れないことがある (その時は空)
+fn window_ids(hwnd: HWND) -> (String, String, String) {
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
@@ -66,7 +79,11 @@ fn window_ids(hwnd: HWND) -> (String, String) {
         }
         let mut t = [0u16; 512];
         let n = GetWindowTextW(hwnd, &mut t);
-        (exe, String::from_utf16_lossy(&t[..n.max(0) as usize]).to_lowercase())
+        let title = String::from_utf16_lossy(&t[..n.max(0) as usize]).to_lowercase();
+        let mut c = [0u16; 256];
+        let n = GetClassNameW(hwnd, &mut c);
+        let class = String::from_utf16_lossy(&c[..n.max(0) as usize]).to_lowercase();
+        (exe, title, class)
     }
 }
 
@@ -82,14 +99,20 @@ impl Ext {
         self.apps = load_apps();
     }
 
-    /// 前面の窓が対象のアプリか
+    /// 前面の窓が対象のアプリか。exe 名が取れない時のために、
+    /// 「VRChat.exe」は窓のタイトル「VRChat」とも比べる
     pub fn foreground_is_target(&self) -> bool {
         let fg = unsafe { GetForegroundWindow() };
         if fg.is_invalid() || self.apps.is_empty() {
             return false;
         }
-        let (exe, title) = window_ids(fg);
-        self.apps.iter().any(|a| *a == exe || (!title.is_empty() && *a == title))
+        let (exe, title, class) = window_ids(fg);
+        let hit = self.apps.iter().any(|a| {
+            let stem = a.strip_suffix(".exe").unwrap_or(a);
+            (!exe.is_empty() && *a == exe) || (!title.is_empty() && (*a == title || stem == title))
+        });
+        log(&format!("前面: exe={exe:?} title={title:?} class={class:?} → {}", if hit { "外付け入力" } else { "対象外" }));
+        hit
     }
 
     /// 低レベルキーボードフックから。true: 飲み込む (アプリへは送らない)
@@ -103,8 +126,10 @@ impl Ext {
             return false;
         }
         if !self.session.would_handle(key, m) {
+            log(&format!("キー vk={vk:#x}: 素通し"));
             return false;
         }
+        log(&format!("キー vk={vk:#x}: 受け取り"));
         self.session.process_key(key, m);
         self.eaten.insert(vk);
         true
@@ -221,9 +246,8 @@ pub fn send_text(s: &str) {
             });
         }
     }
-    unsafe {
-        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
-    }
+    let n = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    log(&format!("送信 {s:?}: {n}/{} {}", inputs.len(), if (n as usize) < inputs.len() { format!("{:?}", windows::core::Error::from_win32()) } else { String::new() }));
 }
 
 /// OSK の BS・改行・カーソルなど

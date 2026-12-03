@@ -149,6 +149,7 @@ pub fn run(opts: Options, ui: Ui, hidden: bool) -> Result<(), String> {
 
         // 物理キー (外付け入力) と、前面の窓の切り替わり
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard), Some(inst.into()), 0).ok();
+        crate::ext_win::log(&format!("起動: キーボードフック {} / 対象 {:?}", if hook.is_some() { "OK" } else { "失敗" }, crate::ext_win::apps_file()));
         let _fg: HWINEVENTHOOK = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         with_app(|app| {
             app.check_foreground();
