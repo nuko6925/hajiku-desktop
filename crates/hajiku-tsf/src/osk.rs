@@ -2,7 +2,7 @@
 //! 別スレッドでパイプにつなぎ・読み、届いた操作はメッセージ専用ウィンドウで UI スレッドに渡す。
 //! つなぎに行くのはこのスレッドの窓が前面にある間だけ (開いているだけのアプリは何もしない)
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -32,6 +32,8 @@ pub struct OskConn {
     thread: Option<JoinHandle<()>>,
     last: RefCell<Option<Vec<u8>>>,
     callback: *mut Box<dyn Fn(isize)>,
+    /// キーボードが出ている (隠して常駐している間は false)
+    visible: Cell<bool>,
 }
 
 /// 処理できなかった時に、メッセージを積み直す (後で on_message がもう一度呼ばれる)
@@ -127,12 +129,21 @@ impl OskConn {
             let (tx, rx) = channel();
             let (s2, h) = (shared.clone(), hwnd.0 as isize);
             let thread = std::thread::Builder::new().name("hajiku-osk-link".into()).spawn(move || worker(s2, tx, h)).ok();
-            Some(OskConn { hwnd, shared, rx, thread, last: RefCell::new(None), callback })
+            Some(OskConn { hwnd, shared, rx, thread, last: RefCell::new(None), callback, visible: Cell::new(true) })
         }
     }
 
     pub fn is_connected(&self) -> bool {
         self.shared.pipe.lock().map(|p| p.is_some()).unwrap_or(false)
+    }
+
+    /// キーボードが出ていて、候補をそちらに任せる
+    pub fn is_shown(&self) -> bool {
+        self.is_connected() && self.visible.get()
+    }
+
+    pub fn set_visible(&self, v: bool) {
+        self.visible.set(v);
     }
 
     /// 前面になった / 外れた

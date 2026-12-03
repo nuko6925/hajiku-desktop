@@ -156,7 +156,7 @@ fn update_candidate_window(this: &Svc) {
     let mut st = this.st.borrow_mut();
     let st = &mut *st;
     let Some(s) = &st.session else { return };
-    let osk = st.osk.as_ref().map(|o| o.is_connected()).unwrap_or(false);
+    let osk = st.osk.as_ref().map(|o| o.is_shown()).unwrap_or(false);
     let show = !osk && s.is_composing() && !s.is_predicting() && !s.candidates().is_empty();
     if !show {
         if let Some(w) = &st.cand {
@@ -241,6 +241,12 @@ fn on_osk(this: &Svc, hwnd: isize) {
         let ctx = st.ctx.clone().filter(|_| st.foreground);
         let mut applied = false;
         for m in &msgs {
+            if let ToIme::Visible { visible } = *m {
+                if let Some(o) = &st.osk {
+                    o.set_visible(visible);
+                }
+                continue;
+            }
             if *m == ToIme::Hello {
                 if let Some(o) = &st.osk {
                     o.forget_last();

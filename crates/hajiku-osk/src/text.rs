@@ -100,6 +100,16 @@ impl Text {
         TextImage { pix: Some(pix), advance, height: lh }
     }
 
+    /// 左端 x、縦の中心 cy に描く (px)
+    pub fn draw_left(&mut self, target: &mut Pixmap, s: &str, x: f32, cy: f32, size: f32, color: u32) {
+        let img = self.image(s, size, color);
+        if let Some(p) = &img.pix {
+            let x = (x - 2.0).round() as i32;
+            let y = (cy - img.height / 2.0 - 2.0).round() as i32;
+            target.draw_pixmap(x, y, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        }
+    }
+
     /// (cx, cy) を中心に描く (px)
     pub fn draw_centered(&mut self, target: &mut Pixmap, s: &str, cx: f32, cy: f32, size: f32, color: u32) {
         let img = self.image(s, size, color);

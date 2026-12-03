@@ -36,6 +36,8 @@ pub enum ToIme {
     Tick,
     /// 今の状態を送ってほしい (つないだ直後)
     Hello,
+    /// キーボードを表示しているか (Windows の常駐。隠している間は IME が自分で候補を出す)
+    Visible { visible: bool },
 }
 
 /// IME → OSK

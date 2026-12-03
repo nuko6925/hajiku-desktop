@@ -60,7 +60,15 @@ Source: "..\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Hajiku キーボード"; Filename: "{app}\hajiku-osk.exe"; Comment: "Hajiku のオンスクリーンキーボード (もう一度起動すると閉じる)"
+Name: "{autoprograms}\Hajiku キーボード"; Filename: "{app}\hajiku-osk.exe"; Comment: "Hajiku のオンスクリーンキーボード (もう一度起動すると隠す)"
+
+[Registry]
+; ログオン時にタスクトレイへ常駐 (外付け入力・キーボードの呼び出し用)
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Hajiku"; ValueData: """{app}\hajiku-osk.exe"" --hidden"; Flags: uninsdeletevalue
+
+[Run]
+; インストールが終わったらすぐ常駐 (再起動・再ログオン不要)
+Filename: "{app}\hajiku-osk.exe"; Parameters: "--hidden"; Flags: nowait runasoriginaluser skipifsilent
 
 [UninstallDelete]
 ; 古い版のフォルダ (使用中のものは残る)
