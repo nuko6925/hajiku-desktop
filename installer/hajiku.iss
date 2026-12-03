@@ -42,9 +42,9 @@ Source: "..\target\x86_64-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{ap
 Source: "..\target\i686-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{app}\x86"; Flags: ignoreversion regserver 32bit restartreplace uninsrestartdelete
 ;  オンスクリーンキーボード
 Source: "..\target\x86_64-pc-windows-msvc\release\hajiku-osk.exe"; DestDir: "{app}"; Flags: ignoreversion
-; 辞書
-Source: "..\dict\dict.db"; DestDir: "{app}\dict"; Flags: ignoreversion
-Source: "..\dict\conn.bin"; DestDir: "{app}\dict"; Flags: ignoreversion
+; 辞書 (IME を使っているアプリが開いているので、使用中なら再起動の時に置き換える)
+Source: "..\dict\dict.db"; DestDir: "{app}\dict"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "..\dict\conn.bin"; DestDir: "{app}\dict"; Flags: ignoreversion restartreplace uninsrestartdelete
 ; ライセンス
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
