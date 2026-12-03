@@ -4,14 +4,7 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
-; [Icons]
-Name: "{autoprograms}\Hajiku キーボード"; Filename: "{app}\hajiku-osk.exe"; Comment: "Hajiku のオンスクリーンキーボード (もう一度起動すると閉じる)"
-
-[UninstallRun]
-; アンインストール前に OSK を閉じる
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM hajiku-osk.exe /F"; Flags: runhidden; RunOnceId: "KillOsk"
-
-[Code] の文字列ではかっこを重ねない ({{ は [Setup] などの欄だけの書き方)
+; [Code] の文字列ではかっこを重ねない ({{ は [Setup] などの欄だけの書き方)
 #define Clsid "{EA8EC54E-5FEB-415C-9DC6-F03C30015F00}"
 #define Profile "{43337C18-EC4B-4075-AD07-3557898300E0}"
 
