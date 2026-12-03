@@ -62,12 +62,14 @@ scripts/              ビルド・インストール
 
 ```sh
 scripts/install-linux.sh          # 辞書の生成 → ビルド → /usr にインストール (sudo)
-fcitx5 -r -d                      # fcitx5 を再起動
+fcitx5 -r -d                      # fcitx5 を再起動 (KDE Wayland では効かない。下を参照)
 ```
 
 fcitx5 の設定(`fcitx5-configtool`)で「Hajiku」を追加します。入力欄ごとに最初は直接入力(半角英数)で、半角/全角・変換・ひらがなキーで日本語、半角/全角・無変換・英数キーで戻します(トレイの「あ / A」でも切り替え)。
 
 設定項目: 最初は直接入力にする / 空白を全角に / 確定のあとに次の語の候補を出す(既定: 出さない) / 候補を縦に並べる / 辞書のディレクトリ。
+
+KDE Plasma の Wayland では fcitx5 は KWin が起動しているので `fcitx5 -r` では入れ替わりません。システム設定 → キーボード → 仮想キーボードで「なし」→「Fcitx 5」と適用し直すか、ログインし直してください(`ps -o lstart= -C fcitx5` の時刻で確認できます)。
 
 - 辞書: `/usr/share/hajiku`(`$HAJIKU_DICT_DIR` で変更可)
 - 学習・ユーザ辞書: `~/.local/share/hajiku/learn.db`, `user.db`

@@ -52,7 +52,11 @@ $SUDO install -m 644 dict/dict.db dict/conn.bin "$PREFIX/share/hajiku/"
 cat <<EOF
 
 インストールしました。
-  1. fcitx5 を再起動:  fcitx5 -r -d
+  1. fcitx5 を再起動 (読み込み済みの古い libhajiku.so はそのまま使われ続ける)
+     - KDE Plasma (Wayland): KWin が起動しているので fcitx5 -r は効かない。
+       システム設定 → キーボード → 仮想キーボード で「なし」を適用 → 「Fcitx 5」に戻して適用、またはログインし直す
+     - それ以外: fcitx5 -r -d
+     確認: ps -o lstart= -C fcitx5  (インストールより後の時刻なら OK)
   2. fcitx5 の設定 (fcitx5-configtool) で「Hajiku」を入力メソッドに追加
 辞書: $PREFIX/share/hajiku   学習・ユーザ辞書: \${XDG_DATA_HOME:-~/.local/share}/hajiku
 EOF
