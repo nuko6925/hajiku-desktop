@@ -26,6 +26,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> fullwidthSpace{this, "FullwidthSpace", "空白を全角にする", false};
     fcitx::Option<bool> startDirect{this, "StartInDirect", "最初は直接入力 (半角英数) にする", true};
     fcitx::Option<bool> predictNext{this, "PredictNext", "確定のあとに次の語の候補を候補ウィンドウにも出す (オンスクリーンキーボードには常に出す)", false};
+    fcitx::Option<bool> candidatesOnOsk{this, "CandidatesOnlyOnOsk", "オンスクリーンキーボードを出している間は候補を OSK にだけ出す", true};
     fcitx::Option<bool> verticalList{this, "VerticalCandidateList", "候補を縦に並べる", false};
     fcitx::Option<std::string> dictDir{this, "DictDir", "辞書のディレクトリ (空なら既定)", ""};);
 

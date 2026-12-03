@@ -233,6 +233,8 @@ static void scenarioOskCheck(Instance *instance) {
     auto *ic = instance->inputContextManager().findByUUID(oskIc);
     std::printf("OSK からの入力の未確定: %s\n", preeditOf(ic).c_str());
     CHECK(preeditOf(ic) == "いく");
+    // OSK がつながっている間は候補ウィンドウを出さない
+    CHECK(!ic->inputPanel().candidateList());
     std::string got = oskReadAll();
     // 状態 (候補つき) が送り返されている
     CHECK(got.find("\"active\":true") != std::string::npos);

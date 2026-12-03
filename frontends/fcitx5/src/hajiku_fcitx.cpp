@@ -151,6 +151,9 @@ void HajikuIme::connectOsk() {
             onOskReadable();
             return true;
         });
+    if (auto *ic = focusedIc()) {
+        sync(ic);
+    }
 }
 
 fcitx::InputContext *HajikuIme::focusedIc() {
@@ -169,6 +172,10 @@ void HajikuIme::onOskReadable() {
         oskDefer_ = instance_->eventLoop().addDeferEvent([this](fcitx::EventSource *) {
             if (hajiku_osk_link_fd(osk_) < 0) {
                 oskIo_.reset();
+                // OSK を閉じた: 候補ウィンドウに戻す
+                if (auto *ic = focusedIc()) {
+                    sync(ic);
+                }
             }
             return true;
         });
@@ -349,6 +356,10 @@ void HajikuIme::sync(fcitx::InputContext *ic) {
     uint32_t count = hajiku_session_candidate_count(s);
     // 次の語の予測 (未確定なし) は、設定しなければ候補ウィンドウには出さない (OSK の候補バーには出る)
     if (hajiku_session_is_predicting(s) && !*config_.predictNext) {
+        count = 0;
+    }
+    // OSK を出している間は候補を OSK の候補バーにだけ出す
+    if (oskIo_ && *config_.candidatesOnOsk) {
         count = 0;
     }
     if (count > 0) {
