@@ -13,6 +13,28 @@ cd "$(dirname "$0")/.."
 PREFIX=${PREFIX:-/usr}
 SUDO=${SUDO-sudo}
 
+# 0. 必要なものが揃っているか (辞書の生成に数分かかるので先に確かめる)
+missing=""
+for c in cargo cmake c++ python3 pkg-config; do
+    command -v "$c" >/dev/null 2>&1 || missing="$missing $c"
+done
+if ! pkg-config --exists Fcitx5Core 2>/dev/null; then
+    missing="$missing fcitx5の開発用パッケージ(Fcitx5Core)"
+fi
+if [ -n "$missing" ]; then
+    echo "足りないもの:$missing" >&2
+    if [ -r /etc/os-release ]; then . /etc/os-release; fi
+    case " ${ID:-} ${ID_LIKE:-} " in
+    *" fedora "*) echo "  sudo dnf install cmake gcc-c++ pkgconf-pkg-config python3 fcitx5-devel extra-cmake-modules" >&2 ;;
+    *" arch "*) echo "  sudo pacman -S --needed cmake gcc pkgconf python fcitx5 extra-cmake-modules" >&2 ;;
+    *" suse "* | *" opensuse "*) echo "  sudo zypper install cmake gcc-c++ pkg-config python3 fcitx5-devel extra-cmake-modules" >&2 ;;
+    *" debian "* | *" ubuntu "*) echo "  sudo apt install cmake g++ pkg-config python3 extra-cmake-modules libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev" >&2 ;;
+    *) echo "  cmake / C++ コンパイラ / pkg-config / python3 / fcitx5 の開発用パッケージを入れてください" >&2 ;;
+    esac
+    command -v cargo >/dev/null 2>&1 || echo "  Rust: https://rustup.rs" >&2
+    exit 1
+fi
+
 # 1. 辞書 (無ければ Mozc / FrequencyWords / Tatoeba から生成。数分かかる)
 if [ ! -f dict/dict.db ] || [ ! -f dict/conn.bin ]; then
     python3 tools/build_dict.py --out-dir dict
