@@ -1,0 +1,9 @@
+# Windows: C ランタイムを静的リンク (TSF の DLL はあらゆるアプリに読み込まれるので、VC++ ランタイムの有無に左右されないように)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

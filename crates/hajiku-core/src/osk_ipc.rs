@@ -9,8 +9,10 @@
 //! IME が複数つながっている時 (Windows はアプリごと) は、最後に `active: true` を送ってきたものが入力先
 
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::Duration;
 
 use crate::keys::Mode;
@@ -154,6 +156,7 @@ type Stream = std::os::unix::net::UnixStream;
 pub struct OskLink {
     #[cfg(unix)]
     stream: Option<Stream>,
+    #[cfg_attr(not(unix), allow(dead_code))]
     rbuf: LineBuf,
     last: Option<Vec<u8>>,
 }

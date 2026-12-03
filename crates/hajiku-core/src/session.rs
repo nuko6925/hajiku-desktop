@@ -357,6 +357,36 @@ impl Session {
         handled
     }
 
+    /// process_key が処理するか (状態を変えない)。Windows の OnTestKeyDown 用
+    pub fn would_handle(&self, key: KeyInput, mods: u32) -> bool {
+        use SpecialKey as K;
+        let key = match key {
+            KeyInput::Char(' ') => KeyInput::Special(K::Space),
+            k => k,
+        };
+        if self.input_mode == InputMode::Direct {
+            return matches!(key, KeyInput::Special(K::Henkan | K::Kana) if mods == 0)
+                || key == KeyInput::Special(K::ZenkakuHankaku);
+        }
+        let composing = self.is_composing();
+        if mods & (mods::CTRL | mods::ALT | mods::SUPER) != 0 {
+            return composing;
+        }
+        if self.direct {
+            return false;
+        }
+        match key {
+            KeyInput::Char(_) => true,
+            KeyInput::Special(k) => match k {
+                K::Space => true,
+                K::Muhenkan | K::Eisu | K::Kana | K::ZenkakuHankaku => true,
+                K::Henkan | K::Down | K::Tab | K::Up | K::PageDown | K::PageUp | K::Enter | K::Escape
+                | K::Backspace | K::Delete | K::Left | K::Right | K::Home | K::End | K::F6 | K::F7 | K::F8
+                | K::F9 | K::F10 => composing,
+            },
+        }
+    }
+
     fn process_key_inner(&mut self, key: KeyInput, mods: u32) -> bool {
         use SpecialKey as K;
         let key = match key {
@@ -1263,6 +1293,46 @@ mod tests {
             s.osk_tap(i);
         }
         assert_eq!(s.preedit().0, "かな");
+    }
+
+    /// would_handle と process_key の結果が一致する (いろいろな状態で)
+    #[test]
+    fn would_handle_matches() {
+        use SpecialKey as K;
+        let keys: Vec<KeyInput> = "ak1A ,-"
+            .chars()
+            .map(KeyInput::Char)
+            .chain(
+                [
+                    K::Backspace, K::Delete, K::Enter, K::Escape, K::Tab, K::Space, K::Left, K::Right, K::Up, K::Down,
+                    K::Home, K::End, K::PageUp, K::PageDown, K::F6, K::F7, K::F8, K::F9, K::F10, K::Henkan,
+                    K::Muhenkan, K::Kana, K::Eisu, K::ZenkakuHankaku,
+                ]
+                .map(KeyInput::Special),
+            )
+            .collect();
+        let setups: Vec<(&str, fn(&mut Session))> = vec![
+            ("empty", |_| {}),
+            ("composing", |s| typ(s, "kana")),
+            ("pending", |s| typ(s, "k")),
+            ("converting", |s| {
+                typ(s, "kana");
+                s.process_key(KeyInput::Special(SpecialKey::Space), 0);
+            }),
+            ("direct", |s| s.set_input_mode(InputMode::Direct)),
+            ("password", |s| s.direct = true),
+        ];
+        for (name, setup) in &setups {
+            for k in &keys {
+                for m in [0, mods::SHIFT, mods::CTRL] {
+                    let mut s = session();
+                    setup(&mut s);
+                    let w = s.would_handle(*k, m);
+                    let h = s.process_key(*k, m);
+                    assert_eq!(w, h, "{name} {k:?} mods={m}");
+                }
+            }
+        }
     }
 
     #[test]

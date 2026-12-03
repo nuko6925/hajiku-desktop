@@ -2,7 +2,7 @@
 
 [Hajiku](https://github.com/nuko6925/hajiku)(iOS 風フリック入力の Android IME)の変換エンジンとフリック入力を、Windows と Linux の IME に移植するプロジェクトです。
 
-> **開発中**: 共通コア・Linux(fcitx5)版・オンスクリーンキーボード(Wayland)が動きます。Windows(TSF)版はこれから作ります。
+> **開発中**: 共通コア・Linux(fcitx5)版・オンスクリーンキーボード(Wayland)が動きます。Windows(TSF)版は試作(物理キーボードのみ)です。
 
 ## 構成
 
@@ -12,6 +12,8 @@ crates/hajiku-core/   共通コア (Rust)。変換・ローマ字・フリック
 crates/hajiku-osk/    オンスクリーンキーボード (Rust、tiny-skia + cosmic-text で描画、Wayland は layer-shell)
 crates/hajiku-cli/    動作確認用の CLI
 frontends/fcitx5/     Linux: fcitx5 アドオン (C++、コアを静的リンク)
+crates/hajiku-tsf/    Windows: TSF テキストサービス (Rust、windows クレート) と候補ウィンドウ (Direct2D / DirectWrite)
+installer/            Windows: インストーラー (Inno Setup)
 tools/build_dict.py   辞書の生成 (Android 版と同じもの)
 scripts/              ビルド・インストール
 ```
@@ -21,8 +23,8 @@ scripts/              ビルド・インストール
 | 共通コア(Rust) | ✅ |
 | Linux: fcitx5 アドオン | ✅ |
 | オンスクリーンキーボード: Wayland(KDE Plasma / Sway / Hyprland) | ✅ |
-| オンスクリーンキーボード: Windows / X11 | 未着手 |
-| Windows: TSF テキストサービス + 候補ウィンドウ | 未着手 |
+| オンスクリーンキーボード: Windows | 未着手 |
+| Windows: TSF テキストサービス + 候補ウィンドウ + インストーラー | 試作 |
 | 設定画面・ユーザ辞書の管理画面 | 未着手 |
 
 ## Android 版と同じところ
@@ -109,6 +111,28 @@ cmake -S frontends/fcitx5 -B build/fcitx5 && cmake --build build/fcitx5
 HAJIKU_OSK_DEMO=guide cargo run --release -p hajiku-osk -- --render osk.png
 HAJIKU_DICT_DIR=dict cargo run --release -p hajiku-cli -- osk-client
 ```
+
+## Windows
+
+Windows 10 1809 以降 / Windows 11。64bit・32bit 両方のアプリで使えます(ストアアプリでも動くよう登録しますが、ストアアプリでは学習・ユーザ辞書は保存されません)。
+
+### インストーラーを作る
+
+```powershell
+# 必要: Rust (rustup)、Visual Studio Build Tools (C++ によるデスクトップ開発)、Python 3、Inno Setup 6
+winget install JRSoftware.InnoSetup
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+# → dist\Hajiku-Setup-<版>.exe
+```
+
+GitHub Actions(`.github/workflows/windows.yml`)でも作れます(手動実行、または `v*` タグで Release に添付)。
+
+### 使い方
+
+- インストールすると入力方式の一覧に「Hajiku」が追加されます。Win + Space で切り替え
+- 最初は直接入力。半角/全角・変換・ひらがなキーで日本語、半角/全角・無変換・英数キーで戻す
+- キー操作は Linux 版と同じ(上の表)。候補ウィンドウはクリックでも選べます
+- 学習・ユーザ辞書: `%APPDATA%\Hajiku`。不具合の調べ方: 環境変数 `HAJIKU_TSF_LOG=1` で `%TEMP%\hajiku-tsf.log` に記録
 
 ## ライセンス
 
