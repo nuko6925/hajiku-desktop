@@ -69,11 +69,30 @@ struct App {
     visible: bool,
     ext: Ext,
     comp: Option<CompWindow>,
+    /// 入力モードを切り替えた: あ / A を出す (フックの外で)
+    pending_flash: Option<bool>,
     _tray: Option<Tray>,
 }
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// 低レベルキーボードフック。処理が遅れると Windows が黙って外すので、対象のアプリが前面になるたびに付け直す
+static HOOK: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+fn install_hook() {
+    unsafe {
+        let old = HOOK.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if old != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(old as *mut _));
+        }
+        let inst = GetModuleHandleW(None).ok();
+        match SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard), inst.map(|i| i.into()), 0) {
+            Ok(h) => HOOK.store(h.0 as isize, std::sync::atomic::Ordering::Relaxed),
+            Err(e) => crate::ext_win::log(&format!("キーボードフックを付けられません: {e}")),
+        }
+    }
 }
 
 /// もう起動していれば、そちらに指示 ("toggle" / "quit"、空なら何もしない) を送って true
@@ -167,13 +186,16 @@ pub fn run(opts: Options, ui: Ui, hidden: bool) -> Result<(), String> {
                 visible: !hidden,
                 ext: Ext::new(engine),
                 comp: CompWindow::new(),
+                pending_flash: None,
                 _tray: tray,
             })
         });
 
         // 物理キー (外付け入力) と、前面の窓の切り替わり
-        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard), Some(inst.into()), 0).ok();
-        crate::ext_win::log(&format!("起動: キーボードフック {} / 対象 {:?}", if hook.is_some() { "OK" } else { "失敗" }, crate::ext_win::apps_file()));
+        install_hook();
+        crate::ext_win::log(&format!("起動: 対象の一覧 {:?}", crate::ext_win::apps_file()));
+        // 最初のキーでフックの中が遅くならないよう、文字の描画と変換を一度ずつ済ませておく
+        with_app(|app| app.warm_up());
         let _fg: HWINEVENTHOOK = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         with_app(|app| {
             app.check_foreground();
@@ -189,8 +211,9 @@ pub fn run(opts: Options, ui: Ui, hidden: bool) -> Result<(), String> {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        if let Some(h) = hook {
-            let _ = UnhookWindowsHookEx(h);
+        let h = HOOK.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if h != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(h as *mut _));
         }
         APP.with(|a| a.borrow_mut().take());
     }
@@ -286,6 +309,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_EXT_UPDATE => {
             with_app(|a| {
+                if let (Some(h), Some(c)) = (a.pending_flash.take(), &a.comp) {
+                    let theme = a.ui.theme;
+                    c.flash_mode(&mut a.text, &theme, h);
+                }
                 a.refresh_snapshot();
                 a.update_comp();
                 a.after_event();
@@ -374,6 +401,29 @@ impl App {
         ((sx - self.origin.0) as f32 / self.scale, (sy - self.origin.1) as f32 / self.scale)
     }
 
+    fn warm_up(&mut self) {
+        let t0 = Instant::now();
+        let (lw, lh) = self.ui.size();
+        if let Some(mut pix) = Pixmap::new(lw as u32, lh as u32) {
+            self.ui.render(&mut pix, &mut self.text, 1.0);
+        }
+        for size in [18.0f32, 16.56, 22.0, 26.0, 36.0] {
+            let _ = self.text.image("あいう変換候補アA1", size, 0xFF000000);
+        }
+        let s = &mut self.ext.session;
+        s.set_input_mode(InputMode::Hiragana);
+        for c in "kyouhaii".chars() {
+            s.process_key(hajiku::KeyInput::Char(c), 0);
+        }
+        s.process_key(hajiku::KeyInput::Special(hajiku::SpecialKey::Space), 0);
+        s.reset();
+        s.set_input_mode(InputMode::Direct);
+        let _ = s.take_commit();
+        let _ = s.take_forward();
+        self.ui.dirty = true;
+        crate::ext_win::log(&format!("準備: {} ms", t0.elapsed().as_millis()));
+    }
+
     fn set_visible(&mut self, v: bool) {
         self.visible = v;
         // IME へ: 隠している間は候補を IME 側で出す
@@ -408,6 +458,9 @@ impl App {
                 let _ = self.ext.session.take_forward();
             }
             self.ext.active = t;
+            if t {
+                install_hook();
+            }
         }
         self.refresh_snapshot();
         self.update_comp();
@@ -448,10 +501,7 @@ impl App {
             self.ext.send_output();
             let after = self.ext.session.input_mode();
             if after != before {
-                if let Some(c) = &self.comp {
-                    let theme = self.ui.theme;
-                    c.flash_mode(&mut self.text, &theme, after == InputMode::Hiragana);
-                }
+                self.pending_flash = Some(after == InputMode::Hiragana);
             }
             // 表示の更新はフックの外で (フックは早く返す)
             post(self.hwnd.0 as isize, WM_EXT_UPDATE);

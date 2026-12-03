@@ -13,6 +13,8 @@
 #define Profile "{43337C18-EC4B-4075-AD07-3557898300E0}"
 
 [Setup]
+; HKCU は前の版の自動起動の登録を消すためだけに触る
+UsedUserAreasWarning=no
 AppId={{6B0F3C2A-5E1D-4C7B-9A4E-2D8F1B6C3E90}
 AppName=Hajiku
 AppVersion={#AppVersion}
