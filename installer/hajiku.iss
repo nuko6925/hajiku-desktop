@@ -4,8 +4,9 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
-#define Clsid "{{EA8EC54E-5FEB-415C-9DC6-F03C30015F00}"
-#define Profile "{{43337C18-EC4B-4075-AD07-3557898300E0}"
+; [Code] の文字列ではかっこを重ねない ({{ は [Setup] などの欄だけの書き方)
+#define Clsid "{EA8EC54E-5FEB-415C-9DC6-F03C30015F00}"
+#define Profile "{43337C18-EC4B-4075-AD07-3557898300E0}"
 
 [Setup]
 AppId={{6B0F3C2A-5E1D-4C7B-9A4E-2D8F1B6C3E90}
