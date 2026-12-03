@@ -979,7 +979,8 @@ impl Ui {
         let bar = self.cand_rect();
         let size = 18.0;
         if !self.connected {
-            text.draw_centered(pix, "Hajiku (fcitx5) とつながっていません", bar.cx() * scale, bar.cy() * scale, 13.0 * scale, th.disabled);
+            let msg = if cfg!(windows) { "Hajiku の IME とつながっていません" } else { "Hajiku (fcitx5) とつながっていません" };
+            text.draw_centered(pix, msg, bar.cx() * scale, bar.cy() * scale, 13.0 * scale, th.disabled);
             return;
         }
         // 並びを決める
