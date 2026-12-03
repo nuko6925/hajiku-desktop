@@ -1,0 +1,13 @@
+[package]
+name = "hajiku-cli"
+description = "Hajiku コアの動作確認用 (変換結果を端末に出す)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hajiku-cli"
+path = "src/main.rs"
+
+[dependencies]
+hajiku-core = { path = "../hajiku-core" }

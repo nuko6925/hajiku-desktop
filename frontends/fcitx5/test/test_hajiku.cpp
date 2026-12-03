@@ -1,0 +1,167 @@
+// fcitx5 の testfrontend を使って、アドオンを実際の fcitx5 のインスタンスに読み込んで動かす。
+// 使い方は tests.sh (FCITX_ADDON_DIRS / XDG_DATA_DIRS を用意してから起動する)
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include <fcitx-module/testfrontend/testfrontend_public.h>
+#include <fcitx-utils/event.h>
+#include <fcitx-utils/key.h>
+#include <fcitx/addonmanager.h>
+#include <fcitx/candidatelist.h>
+#include <fcitx/inputcontextmanager.h>
+#include <fcitx/inputmethodgroup.h>
+#include <fcitx/inputmethodmanager.h>
+#include <fcitx/inputpanel.h>
+#include <fcitx/instance.h>
+
+using namespace fcitx;
+
+static int failures = 0;
+
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                       \
+            ++failures;                                                                                                \
+        }                                                                                                              \
+    } while (0)
+
+static std::string preeditOf(InputContext *ic) {
+    auto &p = ic->inputPanel();
+    auto s = p.clientPreedit().toString();
+    return s.empty() ? p.preedit().toString() : s;
+}
+
+static void type(AddonInstance *tf, ICUUID uuid, const std::string &keys) {
+    for (char c : keys) {
+        Key k(c == ' ' ? std::string("space") : std::string(1, c));
+        tf->call<ITestFrontend::keyEvent>(uuid, k, false);
+        tf->call<ITestFrontend::keyEvent>(uuid, k, true);
+    }
+}
+
+static void press(AddonInstance *tf, ICUUID uuid, const char *key) {
+    tf->call<ITestFrontend::keyEvent>(uuid, Key(key), false);
+    tf->call<ITestFrontend::keyEvent>(uuid, Key(key), true);
+}
+
+static void dumpCandidates(InputContext *ic) {
+    auto list = ic->inputPanel().candidateList();
+    if (!list) {
+        std::printf("  (候補なし)\n");
+        return;
+    }
+    std::printf("  候補(%d):", list->size());
+    for (int i = 0; i < list->size() && i < 9; ++i) {
+        std::printf(" %s%s", i == list->cursorIndex() ? "*" : "", list->candidate(i).text().toString().c_str());
+    }
+    std::printf("\n");
+}
+
+static void scenario(Instance *instance) {
+    auto *tf = instance->addonManager().addon("testfrontend");
+    CHECK(tf != nullptr);
+    if (!tf) return;
+    auto uuid = tf->call<ITestFrontend::createInputContext>("testapp");
+    auto *ic = instance->inputContextManager().findByUUID(uuid);
+    CHECK(ic != nullptr);
+    ic->focusIn();
+    instance->setCurrentInputMethod(ic, "hajiku", false);
+    CHECK(instance->inputMethod(ic) == "hajiku");
+    std::printf("現在の入力メソッド: %s\n", instance->inputMethod(ic).c_str());
+
+    // 1. 文変換して確定
+    tf->call<ITestFrontend::pushCommitExpectation>("今日はいい天気");
+    type(tf, uuid, "kyouhaiitenki");
+    std::printf("未確定: %s\n", preeditOf(ic).c_str());
+    CHECK(preeditOf(ic) == "きょうはいいてんき");
+    dumpCandidates(ic);
+    press(tf, uuid, "space");
+    std::printf("変換: %s\n", preeditOf(ic).c_str());
+    dumpCandidates(ic);
+    press(tf, uuid, "Return");
+    CHECK(preeditOf(ic).empty());
+    std::printf("確定後の予測:\n");
+    dumpCandidates(ic);
+
+    // 2. 先頭の文節だけ確定 → 残りを変換
+    tf->call<ITestFrontend::pushCommitExpectation>("一人で");
+    tf->call<ITestFrontend::pushCommitExpectation>("帰る");
+    type(tf, uuid, "hitoridekaeru");
+    press(tf, uuid, "space");
+    press(tf, uuid, "space"); // 2 番目 = 先頭文節「一人で」
+    std::printf("文節: %s\n", preeditOf(ic).c_str());
+    press(tf, uuid, "Return");
+    std::printf("残り: %s\n", preeditOf(ic).c_str());
+    CHECK(preeditOf(ic) == "かえる");
+    press(tf, uuid, "space");
+    dumpCandidates(ic);
+    // 変換中の数字キーで候補を選ぶ: 帰る は何番目か探す
+    auto list = ic->inputPanel().candidateList();
+    int idx = -1;
+    for (int i = 0; list && i < list->size() && i < 9; ++i) {
+        if (list->candidate(i).text().toString() == "帰る") idx = i;
+    }
+    CHECK(idx >= 0);
+    if (idx >= 0) press(tf, uuid, std::to_string(idx + 1).c_str());
+    CHECK(preeditOf(ic).empty());
+
+    // 3. F7 でカタカナ、Esc で取り消し、BS
+    tf->call<ITestFrontend::pushCommitExpectation>("テスト");
+    type(tf, uuid, "tesuto");
+    press(tf, uuid, "F7");
+    CHECK(preeditOf(ic) == "テスト");
+    press(tf, uuid, "Return");
+    type(tf, uuid, "abc");
+    press(tf, uuid, "Escape");
+    press(tf, uuid, "Escape");
+    CHECK(preeditOf(ic).empty());
+
+    // 4. 未確定が無い時の Ctrl+C / Enter はアプリへ
+    bool sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("Control+c"), false);
+    CHECK(!sent);
+    sent = tf->call<ITestFrontend::sendKeyEvent>(uuid, Key("Return"), false);
+    CHECK(!sent);
+
+    // 5. 候補をクリック (CandidateWord::select)
+    tf->call<ITestFrontend::pushCommitExpectation>("猫");
+    type(tf, uuid, "neko");
+    list = ic->inputPanel().candidateList();
+    CHECK(list && list->size() > 0);
+    if (list) list->candidate(0).select(ic);
+    CHECK(preeditOf(ic).empty());
+
+    // 6. 未確定のままフォーカスを外す → 確定される
+    tf->call<ITestFrontend::pushCommitExpectation>("かな");
+    type(tf, uuid, "kana");
+    ic->focusOut();
+    CHECK(preeditOf(ic).empty());
+
+    tf->call<ITestFrontend::destroyInputContext>(uuid);
+}
+
+int main() {
+    char arg0[] = "test_hajiku";
+    char arg1[] = "--disable=all";
+    char arg2[] = "--enable=testfrontend,testui,hajiku";
+    char *argv[] = {arg0, arg1, arg2};
+    Instance instance(3, argv);
+    instance.addonManager().registerDefaultLoader(nullptr);
+    std::unique_ptr<EventSource> defer;
+    defer = instance.eventLoop().addDeferEvent([&instance](EventSource *) {
+        auto &imm = instance.inputMethodManager();
+        auto group = imm.currentGroup();
+        group.inputMethodList().clear();
+        group.inputMethodList().emplace_back("keyboard-us");
+        group.inputMethodList().emplace_back("hajiku");
+        group.setDefaultInputMethod("");
+        imm.setGroup(group);
+        scenario(&instance);
+        instance.exit();
+        return true;
+    });
+    instance.exec();
+    std::printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
+    return failures ? 1 : 0;
+}

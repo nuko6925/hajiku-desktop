@@ -1,0 +1,17 @@
+[package]
+name = "hajiku-core"
+description = "Hajiku の変換エンジン (かな漢字変換・ローマ字・フリック合成・学習・ユーザ辞書) と C ABI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "hajiku"
+# rlib: Rust の OSK / CLI から、cdylib: Windows TSF (.dll) / 動的リンク、staticlib: fcitx5 アドオンに静的リンク
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+memmap2 = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+encoding_rs = "0.8"

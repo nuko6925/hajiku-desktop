@@ -1,0 +1,9 @@
+[Addon]
+Name=hajiku
+Name[ja]=Hajiku
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Library=libhajiku
+Type=SharedLibrary
+OnDemand=True
+Configurable=True

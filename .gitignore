@@ -1,0 +1,6 @@
+/target
+/build
+/dict
+frontends/*/build
+*.db-wal
+*.db-shm
