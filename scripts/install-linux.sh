@@ -53,6 +53,7 @@ $SUDO install -Dm755 target/release/hajiku-osk "$PREFIX/bin/hajiku-osk"
 $SUDO install -Dm644 data/hajiku-osk.desktop "$PREFIX/share/applications/hajiku-osk.desktop"
 $SUDO install -Dm755 target/release/hajiku-settings "$PREFIX/bin/hajiku-settings"
 $SUDO install -Dm644 data/hajiku-settings.desktop "$PREFIX/share/applications/hajiku-settings.desktop"
+$SUDO install -Dm644 data/icon/hajiku.png "$PREFIX/share/icons/hicolor/256x256/apps/hajiku.png"
 $SUDO install -d "$PREFIX/share/hajiku"
 $SUDO install -m 644 dict/dict.db dict/conn.bin "$PREFIX/share/hajiku/"
 

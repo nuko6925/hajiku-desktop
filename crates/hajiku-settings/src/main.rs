@@ -561,7 +561,8 @@ fn main() -> eframe::Result {
             .with_title("Hajiku の設定")
             .with_app_id("hajiku-settings")
             .with_inner_size([680.0, 520.0])
-            .with_min_inner_size([480.0, 360.0]),
+            .with_min_inner_size([480.0, 360.0])
+            .with_icon(egui::IconData { rgba: include_bytes!("../../../data/icon/hajiku-128.rgba").to_vec(), width: 128, height: 128 }),
         ..Default::default()
     };
     eframe::run_native(
