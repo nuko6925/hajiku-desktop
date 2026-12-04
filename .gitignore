@@ -4,3 +4,4 @@
 frontends/*/build
 *.db-wal
 *.db-shm
+/dist
