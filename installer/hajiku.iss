@@ -2,7 +2,7 @@
 ; scripts\build-windows.ps1 から ISCC で作る。/DAppVersion=x.y.z で版を指定
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.1.2"
 #endif
 ; DLL と辞書はインストールごとに別のフォルダ (bin\<ビルド番号>) に入れる。
 ; 開いているアプリが古い DLL を使っていても上書きせずに済み、再起動が要らない。
@@ -51,15 +51,16 @@ Type: filesandordirs; Name: "{app}\dict"
 
 [Files]
 ; 64bit アプリ用 (regserver: インストール時に登録、アンインストール時に解除)
-Source: "..\target\x86_64-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{app}\bin\{#BuildId}"; Flags: ignoreversion regserver
+Source: "..\target\x86_64-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{app}\bin\{#BuildId}"; Flags: onlyifdoesntexist regserver
 ; 32bit アプリ用
-Source: "..\target\i686-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{app}\bin\{#BuildId}\x86"; Flags: ignoreversion regserver 32bit
+Source: "..\target\i686-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{app}\bin\{#BuildId}\x86"; Flags: onlyifdoesntexist regserver 32bit
 ;  オンスクリーンキーボード
 Source: "..\target\x86_64-pc-windows-msvc\release\hajiku-osk.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\x86_64-pc-windows-msvc\release\hajiku-settings.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; 辞書 (DLL と同じフォルダの dict\)
-Source: "..\dict\dict.db"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: ignoreversion
-Source: "..\dict\conn.bin"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: ignoreversion
+; bin\{#BuildId}\ はビルドごとの置き場所なので、もうあれば同じもの。上書きしない (同じインストーラーを入れ直した時、使用中で止まらないように)
+Source: "..\dict\dict.db"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: onlyifdoesntexist
+Source: "..\dict\conn.bin"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: onlyifdoesntexist
 ; ライセンス
 Source: "register-task.ps1"; Flags: dontcopy
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -121,6 +122,41 @@ begin
   end;
 end;
 
+// 前の版のインストーラーが残した「次のログオンで DLL を登録する」予約 (RunOnce) を消す。
+// 残っていると、ログオン時に古い場所の DLL が登録し直されて、辞書の無い IME になる
+procedure RemoveStaleRegistrations();
+var
+  Roots: array[0..1] of Integer;
+  Names: TArrayOfString;
+  Data, App: String;
+  I, J: Integer;
+begin
+  Roots[0] := HKEY_LOCAL_MACHINE_64;
+  Roots[1] := HKEY_LOCAL_MACHINE_32;
+  App := Lowercase(ExpandConstant('{app}'));
+  for I := 0 to 1 do
+    if RegGetValueNames(Roots[I], 'Software\Microsoft\Windows\CurrentVersion\RunOnce', Names) then
+      for J := 0 to GetArrayLength(Names) - 1 do
+        if RegQueryStringValue(Roots[I], 'Software\Microsoft\Windows\CurrentVersion\RunOnce', Names[J], Data) then
+          if Pos(App, Lowercase(Data)) > 0 then
+            RegDeleteValue(Roots[I], 'Software\Microsoft\Windows\CurrentVersion\RunOnce', Names[J]);
+end;
+
+// 今回の版の DLL を登録し直す (ファイルを上書きしなかった時も、登録だけは今回の場所に)
+procedure RegisterCurrentDlls();
+begin
+  try
+    RegisterServer(True, ExpandConstant('{app}\bin\{#BuildId}\hajiku_tsf.dll'), False);
+  except
+    Log('64bit 版の登録に失敗: ' + GetExceptionMessage);
+  end;
+  try
+    RegisterServer(False, ExpandConstant('{app}\bin\{#BuildId}\x86\hajiku_tsf.dll'), False);
+  except
+    Log('32bit 版の登録に失敗: ' + GetExceptionMessage);
+  end;
+end;
+
 // ログオン時に管理者権限 (最上位の特権) で常駐させるタスクを登録して、すぐ起動する
 procedure RegisterKeyboardTask();
 var
@@ -146,6 +182,8 @@ begin
   if CurStep = ssPostInstall then
   begin
     RemoveOldBuilds();
+    RemoveStaleRegistrations();
+    RegisterCurrentDlls();
     RegisterKeyboardTask();
     if not InstallLayoutOrTip(TipId, 0) then
       MsgBox('入力方式の一覧への追加に失敗しました。' + #13#10 +

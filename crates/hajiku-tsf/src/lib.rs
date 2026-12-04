@@ -71,7 +71,8 @@ fn dict_dir() -> PathBuf {
     let p = dll_path();
     let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     for c in [dir.join("dict"), dir.join("..").join("dict")] {
-        if c.join("dict.db").exists() {
+        // 消しかけの古い置き場所 (dict.db だけ使用中で残ったもの) を選ばないよう、両方そろっている所
+        if c.join("dict.db").exists() && c.join("conn.bin").exists() {
             return c;
         }
     }

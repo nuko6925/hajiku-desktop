@@ -1001,14 +1001,14 @@ dependencies = [
 
 [[package]]
 name = "hajiku-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hajiku-core",
 ]
 
 [[package]]
 name = "hajiku-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "hajiku-osk"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cosmic-text",
  "hajiku-core",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "hajiku-settings"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "eframe",
  "hajiku-core",
@@ -1047,7 +1047,7 @@ dependencies = [
 
 [[package]]
 name = "hajiku-tsf"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hajiku-core",
  "windows",
