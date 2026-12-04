@@ -238,7 +238,7 @@ void HajikuIme::applyOptions(fcitx::InputContext *ic) {
     auto flags = ic->capabilityFlags();
     bool password = flags.test(fcitx::CapabilityFlag::Password);
     bool sensitive = flags.test(fcitx::CapabilityFlag::Sensitive);
-    hajiku_session_set_options(state(ic)->session(), password, password || sensitive, *config_.fullwidthSpace,
+    hajiku_session_set_options(state(ic)->session(), password, password || sensitive || !*config_.learn, *config_.fullwidthSpace,
                                !password);
 }
 

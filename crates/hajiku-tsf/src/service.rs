@@ -56,6 +56,18 @@ struct State {
     foreground: bool,
     /// 「あ / A」の表示
     modeind: Option<ModeIndicator>,
+    /// 設定 (hajiku-settings が書く settings.json)
+    settings: hajiku::settings::SettingsWatcher,
+}
+
+/// 設定ファイルが変わっていれば読み直して、セッションに反映する
+fn apply_settings(st: &mut State) {
+    st.settings.refresh();
+    let set = st.settings.get().clone();
+    if let Some(s) = st.session.as_mut() {
+        s.fullwidth_space = set.fullwidth_space;
+        s.no_learn = !set.learn;
+    }
 }
 
 impl TextService {
@@ -156,8 +168,11 @@ fn update_candidate_window(this: &Svc) {
     let mut st = this.st.borrow_mut();
     let st = &mut *st;
     let Some(s) = &st.session else { return };
-    let osk = st.osk.as_ref().map(|o| o.is_shown()).unwrap_or(false);
-    let show = !osk && s.is_composing() && !s.is_predicting() && !s.candidates().is_empty();
+    let set = st.settings.get();
+    let osk = set.candidates_only_on_osk && st.osk.as_ref().map(|o| o.is_shown()).unwrap_or(false);
+    // 確定のあとの次の語の候補は、設定でオンの時だけ候補ウィンドウにも出す
+    let wanted = if s.is_predicting() { set.predict_next } else { s.is_composing() };
+    let show = !osk && wanted && !s.candidates().is_empty();
     if !show {
         if let Some(w) = &st.cand {
             w.hide();
@@ -397,9 +412,11 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
             st.tm = Some(tm.clone());
             st.client = tid;
             let mut s = Session::new(crate::engine());
-            // 最初は直接入力 (半角/全角・変換・ひらがなキーで日本語に)
-            s.set_input_mode(InputMode::Direct);
+            st.settings.refresh();
+            // 最初は直接入力 (半角/全角・変換・ひらがなキーで日本語に)。設定で最初からひらがなにもできる
+            s.set_input_mode(if st.settings.get().start_direct { InputMode::Direct } else { InputMode::Hiragana });
             st.session = Some(s);
+            apply_settings(&mut st);
         }
         unsafe {
             let unk: IUnknown = self.to_interface();
@@ -437,6 +454,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         {
             let mut st = self.st.borrow_mut();
             st.foreground = fg;
+            if fg {
+                apply_settings(&mut st);
+            }
             if let Some(o) = &st.osk {
                 o.set_want(fg);
             }

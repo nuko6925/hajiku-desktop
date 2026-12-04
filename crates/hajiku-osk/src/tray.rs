@@ -14,11 +14,13 @@ const WM_TRAY: u32 = WM_APP + 20;
 const ID_TOGGLE: usize = 1;
 const ID_APPS: usize = 2;
 const ID_QUIT: usize = 3;
+const ID_SETTINGS: usize = 4;
 
 /// メインの窓へ送るメッセージ
 pub const WM_CMD_TOGGLE: u32 = WM_APP + 21;
 pub const WM_CMD_APPS: u32 = WM_APP + 22;
 pub const WM_CMD_QUIT: u32 = WM_APP + 23;
+pub const WM_CMD_SETTINGS: u32 = WM_APP + 24;
 
 pub struct Tray {
     hwnd: HWND,
@@ -34,6 +36,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
             if let Ok(menu) = CreatePopupMenu() {
                 let _ = AppendMenuW(menu, MF_STRING, ID_TOGGLE, w!("キーボードを表示 / 隠す"));
+                let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("設定 (辞書・学習)…"));
                 let _ = AppendMenuW(menu, MF_STRING, ID_APPS, w!("外付け入力を使うアプリ…"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
                 let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, w!("終了"));
@@ -47,6 +50,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     ID_TOGGLE => WM_CMD_TOGGLE,
                     ID_APPS => WM_CMD_APPS,
                     ID_QUIT => WM_CMD_QUIT,
+                    ID_SETTINGS => WM_CMD_SETTINGS,
                     _ => 0,
                 };
                 if m != 0 {

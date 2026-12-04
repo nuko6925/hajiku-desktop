@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/hajiku-core", "crates/hajiku-cli", "crates/hajiku-osk", "crates/hajiku-tsf"]
+members = ["crates/hajiku-core", "crates/hajiku-cli", "crates/hajiku-osk",
+    "crates/hajiku-settings", "crates/hajiku-tsf"]
 
 [workspace.package]
 version = "0.1.0"

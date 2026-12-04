@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Hajiku Settings
+Name[ja]=Hajiku の設定
+Comment=User dictionary, learning and input settings for Hajiku
+Comment[ja]=Hajiku のユーザ辞書・学習・入力の動作
+Exec=hajiku-settings
+Icon=preferences-desktop-keyboard
+Terminal=false
+Categories=Settings;Utility;
+Keywords=dictionary;ime;japanese;辞書;ユーザ辞書;学習;設定;
+StartupWMClass=hajiku-settings

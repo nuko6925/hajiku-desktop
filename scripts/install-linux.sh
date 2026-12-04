@@ -44,13 +44,15 @@ fi
 cmake -S frontends/fcitx5 -B build/fcitx5 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DHAJIKU_BUILD_TESTS=OFF
 cmake --build build/fcitx5 -j"$(nproc 2>/dev/null || echo 4)"
 
-# 3. オンスクリーンキーボード
-cargo build --release -p hajiku-osk
+# 3. オンスクリーンキーボードと設定
+cargo build --release -p hajiku-osk -p hajiku-settings
 
 # 4. インストール
 $SUDO cmake --install build/fcitx5
 $SUDO install -Dm755 target/release/hajiku-osk "$PREFIX/bin/hajiku-osk"
 $SUDO install -Dm644 data/hajiku-osk.desktop "$PREFIX/share/applications/hajiku-osk.desktop"
+$SUDO install -Dm755 target/release/hajiku-settings "$PREFIX/bin/hajiku-settings"
+$SUDO install -Dm644 data/hajiku-settings.desktop "$PREFIX/share/applications/hajiku-settings.desktop"
 $SUDO install -d "$PREFIX/share/hajiku"
 $SUDO install -m 644 dict/dict.db dict/conn.bin "$PREFIX/share/hajiku/"
 
@@ -65,5 +67,6 @@ cat <<EOF
   2. fcitx5 の設定 (fcitx5-configtool) で「Hajiku」を入力メソッドに追加
   3. オンスクリーンキーボード: アプリ一覧の「Hajiku キーボード」または hajiku-osk
      (もう一度起動すると閉じる。KDE ならシステム設定 → ショートカット で hajiku-osk にキーを割り当てると出し入れできる)
+  4. ユーザ辞書・学習・入力の動作: アプリ一覧の「Hajiku の設定」または hajiku-settings
 辞書: $PREFIX/share/hajiku   学習・ユーザ辞書: \${XDG_DATA_HOME:-~/.local/share}/hajiku
 EOF

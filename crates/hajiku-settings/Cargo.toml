@@ -1,0 +1,15 @@
+[package]
+name = "hajiku-settings"
+description = "Hajiku の設定 (ユーザ辞書・学習・入力の動作・外付け入力)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hajiku-settings"
+path = "src/main.rs"
+
+[dependencies]
+hajiku-core = { path = "../hajiku-core" }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+rfd = "0.18"

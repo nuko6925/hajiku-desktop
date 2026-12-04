@@ -137,6 +137,17 @@ GitHub Actions(`.github/workflows/windows.yml`)でも作れます(手動実行�
 - Easy Anti-Cheat で守られたゲームでは、閉じる時などに「信頼性の低いシステムファイルです (hajiku_tsf.dll)」と出ることがあります。Windows が入力方式の DLL を読み込もうとして EAC に止められたというお知らせで、DLL にコード署名が無いためです。外付け入力はこの DLL を使わないので、そのまま使えます。出したくない時は「アプリ ウィンドウごとに異なる入力方式を設定する」をオンにして、ゲームの中だけ Microsoft IME などに切り替えてください (外付け入力はそれより手前でキーを受け取るので、Hajiku で打てます)
 - 学習・ユーザ辞書: `%APPDATA%\Hajiku`。不具合の調べ方: 環境変数 `HAJIKU_TSF_LOG=1` で `%TEMP%\hajiku-tsf.log` に記録
 
+## 設定アプリ (hajiku-settings)
+
+Windows はスタートメニューの「Hajiku の設定」かタスクトレイの右クリック → 「設定 (辞書・学習)…」、Linux はアプリ一覧の「Hajiku の設定」か `hajiku-settings`。
+
+- ユーザ辞書: 一覧・絞り込み・追加・編集・削除。読み込み (Google 日本語入力・Mozc・Microsoft IME・ATOK のテキスト、Mac / iPhone のテキスト置換 .plist) と書き出し (Mozc と同じ形式)
+- 学習: 覚えた語の一覧 (回数・最後に使った時)、1 語ずつ忘れる、すべて消去、学習のオン / オフ
+- 入力の動作: 最初は直接入力・空白を全角・次の語の候補・OSK を出している間の候補・(Linux) 縦に並べる
+- 外付け入力 (Windows): 使うアプリの一覧
+
+辞書と学習は IME と同じファイル (`%APPDATA%\Hajiku` / `~/.local/share/hajiku`) を直接書き換えるので、次の変換から効きます。入力の動作は Windows は `%APPDATA%\Hajiku\settings.json` (次に入力欄を選んだ時から)、Linux は fcitx5 の設定ファイルで、保存すると `fcitx5-remote -r` で読み直させます (fcitx5 の設定画面と同じ設定)。
+
 ## ライセンス
 
 ソースコードは [MIT License](LICENSE) です。辞書に含まれる第三者データは [NOTICE.md](NOTICE.md) を参照してください。

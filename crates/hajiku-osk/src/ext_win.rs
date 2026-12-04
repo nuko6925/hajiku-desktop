@@ -35,30 +35,19 @@ pub struct Ext {
     apps: Vec<String>,
     /// 押した時に飲み込んだキー (離した時も飲み込む)
     eaten: HashSet<u32>,
+    settings: hajiku::settings::SettingsWatcher,
 }
 
 pub fn apps_file() -> PathBuf {
-    hajiku::paths::user_dir().join("external-apps.txt")
+    hajiku::settings::external_apps_path()
 }
-
-const DEFAULT_APPS: &str = "# Hajiku の外付け入力を使うアプリ (1 行に 1 つ。exe の名前か、窓のタイトル)\r\n\
-# IME の DLL を読み込めないアプリ (Easy Anti-Cheat などで守られたゲーム) 用\r\n\
-VRChat.exe\r\n";
 
 fn load_apps() -> Vec<String> {
     let p = apps_file();
     if !p.exists() {
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let _ = std::fs::write(&p, DEFAULT_APPS);
+        let _ = hajiku::settings::write_external_apps(&hajiku::settings::read_external_apps());
     }
-    std::fs::read_to_string(&p)
-        .unwrap_or_else(|_| DEFAULT_APPS.into())
-        .lines()
-        .map(|l| l.trim().to_lowercase())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .collect()
+    hajiku::settings::read_external_apps().into_iter().map(|l| l.to_lowercase()).collect()
 }
 
 /// 窓のプロセスの exe 名・窓のタイトル・窓のクラス名 (小文字)。
@@ -89,14 +78,34 @@ fn window_ids(hwnd: HWND) -> (String, String, String) {
 
 impl Ext {
     pub fn new(engine: hajiku::Engine) -> Ext {
-        let mut session = Session::new(engine);
-        // 最初は直接入力 (半角/全角・変換・ひらがなキーで日本語に)
-        session.set_input_mode(InputMode::Direct);
-        Ext { session, active: false, apps: load_apps(), eaten: HashSet::new() }
+        let session = Session::new(engine);
+        let mut e = Ext { session, active: false, apps: load_apps(), eaten: HashSet::new(), settings: hajiku::settings::SettingsWatcher::new() };
+        e.apply_settings();
+        e.session.set_input_mode(e.start_mode());
+        e
     }
 
+    /// 最初の入力モード (既定は直接入力。半角/全角・変換・ひらがなキーで日本語に)
+    pub fn start_mode(&self) -> InputMode {
+        if self.settings.get().start_direct {
+            InputMode::Direct
+        } else {
+            InputMode::Hiragana
+        }
+    }
+
+    fn apply_settings(&mut self) {
+        let s = self.settings.get();
+        self.session.fullwidth_space = s.fullwidth_space;
+        self.session.no_learn = !s.learn;
+    }
+
+    /// 前面が切り替わった時: アプリの一覧と設定を読み直す
     pub fn reload_apps(&mut self) {
         self.apps = load_apps();
+        if self.settings.refresh() {
+            self.apply_settings();
+        }
     }
 
     /// 前面の窓が対象のアプリか。exe 名が取れない時のために、

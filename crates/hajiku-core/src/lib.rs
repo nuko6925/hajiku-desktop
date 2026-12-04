@@ -16,6 +16,7 @@ pub mod pipe_win;
 pub mod learn;
 pub mod romaji;
 pub mod session;
+pub mod settings;
 pub mod userdict;
 
 pub use converter::{Candidate, Converter};

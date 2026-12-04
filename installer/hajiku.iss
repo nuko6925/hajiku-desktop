@@ -53,6 +53,7 @@ Source: "..\target\x86_64-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{ap
 Source: "..\target\i686-pc-windows-msvc\release\hajiku_tsf.dll"; DestDir: "{app}\bin\{#BuildId}\x86"; Flags: ignoreversion regserver 32bit
 ;  オンスクリーンキーボード
 Source: "..\target\x86_64-pc-windows-msvc\release\hajiku-osk.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\x86_64-pc-windows-msvc\release\hajiku-settings.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; 辞書 (DLL と同じフォルダの dict\)
 Source: "..\dict\dict.db"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: ignoreversion
 Source: "..\dict\conn.bin"; DestDir: "{app}\bin\{#BuildId}\dict"; Flags: ignoreversion
@@ -64,6 +65,7 @@ Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Hajiku キーボード"; Filename: "{app}\hajiku-osk.exe"; Comment: "Hajiku のオンスクリーンキーボード (もう一度起動すると隠す)"
+Name: "{autoprograms}\Hajiku の設定"; Filename: "{app}\hajiku-settings.exe"; Comment: "ユーザ辞書・学習・入力の動作・外付け入力"
 
 [Registry]
 ; 前の版のログオン時の起動 (今はタスクスケジューラで管理者権限で起動する)

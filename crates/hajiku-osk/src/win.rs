@@ -323,8 +323,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             with_app(|a| a.set_visible(!a.visible));
             return LRESULT(0);
         }
+        tray::WM_CMD_SETTINGS => {
+            open_settings(None);
+            return LRESULT(0);
+        }
         tray::WM_CMD_APPS => {
-            // 一覧をメモ帳で開く (保存したら、次に前面が切り替わった時から反映)
+            if open_settings(Some("external")) {
+                return LRESULT(0);
+            }
+            // 設定アプリが無ければ一覧をメモ帳で開く (保存したら、次に前面が切り替わった時から反映)
             let p = crate::ext_win::apps_file();
             let _ = std::fs::OpenOptions::new().create(true).append(true).open(&p);
             let path: Vec<u16> = p.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
@@ -417,7 +424,9 @@ impl App {
         }
         s.process_key(hajiku::KeyInput::Special(hajiku::SpecialKey::Space), 0);
         s.reset();
-        s.set_input_mode(InputMode::Direct);
+        let m = self.ext.start_mode();
+        let s = &mut self.ext.session;
+        s.set_input_mode(m);
         let _ = s.take_commit();
         let _ = s.take_forward();
         self.ui.dirty = true;
@@ -604,6 +613,18 @@ impl App {
             blit_layered(self.hwnd, &pix, x, y);
         }
     }
+}
+
+/// 設定アプリ (同じフォルダの hajiku-settings.exe) を開く
+fn open_settings(tab: Option<&str>) -> bool {
+    let Some(exe) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("hajiku-settings.exe"))) else {
+        return false;
+    };
+    let mut cmd = std::process::Command::new(exe);
+    if let Some(t) = tab {
+        cmd.args(["--tab", t]);
+    }
+    cmd.spawn().is_ok()
 }
 
 /// tiny-skia の画像を半透明のウィンドウに貼る (画面座標 x, y)
