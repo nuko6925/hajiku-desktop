@@ -498,6 +498,13 @@ impl Session {
                         self.selected = None;
                     } else if !self.pending.is_empty() {
                         self.pending.pop();
+                        // 綴りにならずに英字のまま出た文字 ("tr" の t) を綴りの途中に戻す。
+                        // 打ち間違いの r を消したあと、母音を打てば「た」になるように
+                        if self.pending.is_empty() {
+                            if let Some(c) = self.composer.take_romaji_letter() {
+                                self.pending.push(c);
+                            }
+                        }
                         self.after_input();
                     } else {
                         self.composer.backspace();
@@ -1204,6 +1211,34 @@ mod tests {
         for c in t.chars() {
             s.process_key(KeyInput::Char(c), 0);
         }
+    }
+
+    #[test]
+    fn backspace_returns_stray_letter_to_romaji() {
+        let bs = |s: &mut Session| s.process_key(KeyInput::Special(SpecialKey::Backspace), 0);
+        // tr (打ち間違い) → r を消す → a で「た」
+        let mut s = session();
+        typ(&mut s, "kotr");
+        assert_eq!(s.preedit().0, "こtｒ");
+        bs(&mut s);
+        assert_eq!(s.preedit().0, "こｔ");
+        typ(&mut s, "a");
+        assert_eq!(s.preedit().0, "こた");
+        // 続けて消すと、その前の英字も綴りに戻る
+        let mut s = session();
+        typ(&mut s, "ktr");
+        bs(&mut s);
+        bs(&mut s);
+        assert_eq!(s.preedit().0, "ｋ");
+        typ(&mut s, "a");
+        assert_eq!(s.preedit().0, "か");
+        // 大文字・ひらがなは戻さない
+        let mut s = session();
+        typ(&mut s, "Tk");
+        bs(&mut s);
+        assert_eq!(s.preedit().0, "T");
+        typ(&mut s, "a");
+        assert_eq!(s.preedit().0, "Tあ");
     }
 
     #[test]

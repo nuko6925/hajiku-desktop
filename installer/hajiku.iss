@@ -2,7 +2,7 @@
 ; scripts\build-windows.ps1 から ISCC で作る。/DAppVersion=x.y.z で版を指定
 
 #ifndef AppVersion
-  #define AppVersion "0.1.2"
+  #define AppVersion "0.1.3"
 #endif
 ; DLL と辞書はインストールごとに別のフォルダ (bin\<ビルド番号>) に入れる。
 ; 開いているアプリが古い DLL を使っていても上書きせずに済み、再起動が要らない。

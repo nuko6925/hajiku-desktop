@@ -170,6 +170,18 @@ impl Composer {
         }
     }
 
+    /// カーソルの直前が、ローマ字の綴りにならずに英字のまま入った 1 文字 (表示も打鍵も同じ小文字) なら、
+    /// 取り除いて返す (Backspace で綴りの途中に戻すため。"tr" の r を消したら t を綴りに戻す)
+    pub fn take_romaji_letter(&mut self) -> Option<char> {
+        let i = self.cursor.checked_sub(1)?;
+        let c = self.text[i];
+        if !c.is_ascii_lowercase() || self.raw[i] != c.to_string() {
+            return None;
+        }
+        self.backspace();
+        Some(c)
+    }
+
     /// カーソルの後ろの1文字を削除 (物理キーボードの Delete)
     pub fn delete_forward(&mut self) {
         self.drop_cycle();
