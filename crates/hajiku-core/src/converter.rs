@@ -294,15 +294,32 @@ impl Converter {
             } else {
                 Vec::new()
             };
-            // 予測 (ありがと → ありがとう) が文全体の変換より自然ならそちらを先に
+            let ex = self.exact(reading);
+            // 予測 (ありがと → ありがとう) が文全体の変換より自然ならそちらを先に。
+            // ただし変換が読みどおりの辞書の語 (きゃっか → 却下、しょうひ → 消費) の時は、
+            // よく使う別の語 (客観・商品) が先に来ないよう、変換のすぐ後ろにする
+            let path_is_word = path.is_some_and(|p| {
+                let t = p.surface();
+                // 全部漢字の語だけ (読みをカタカナにしただけのもの・新シ のような形は除く)
+                let kanji = |c: char| matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '々');
+                p.segments.len() == 1 && t.chars().all(kanji) && ex.contains(&t)
+            });
+            let mut pred_after_path = None;
             if let (Some(d), Some(path), Some(p0)) = (&self.dict, path, preds.first()) {
                 if d.single_cost(p0.cost, p0.lid, p0.rid) + PRED_MARGIN < path.cost {
-                    out.add_r(&p0.surface, full, &p0.reading);
+                    if path_is_word {
+                        pred_after_path = Some(p0);
+                    } else {
+                        out.add_r(&p0.surface, full, &p0.reading);
+                    }
                 }
             }
             // 文全体の変換 (今日はいい天気)。複数文節の文は学習しない
             if let Some(p) = path {
                 out.add_full(&p.surface(), full, p.segments.len() == 1, None);
+                if let Some(p0) = pred_after_path {
+                    out.add_r(&p0.surface, full, &p0.reading);
+                }
                 // 1 文節の活用形の別表記 (こない → 来ない、でない → 出ない、きた → 来た・着た)
                 if p.segments.len() == 1 {
                     for v in self.same_tail_variants(p, &paths) {
@@ -344,7 +361,6 @@ impl Converter {
                     out.add_r(&p.surface, full, &p.reading);
                 }
             }
-            let ex = self.exact(reading);
             if let Some(e) = ex.first() {
                 out.add(e, full);
             }
